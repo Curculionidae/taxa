@@ -6,7 +6,6 @@
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { makeTileFromConfiguration } from '@/components/Map/utils/makeTileFromConfiguration'
 import { MAP_LONGITUDE_LIMITS } from '../data/mapWrapping.js'
-import 'leaflet/dist/leaflet.css'
 
 const props = defineProps({
   geojson: { type: Object, required: true },

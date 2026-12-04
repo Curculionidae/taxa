@@ -81,7 +81,6 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { makeTileFromConfiguration } from '@/components/Map/utils/makeTileFromConfiguration'
-import 'leaflet/dist/leaflet.css'
 
 const props = defineProps({
   own: { type: Object, default: null },

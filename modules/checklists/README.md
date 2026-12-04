@@ -1303,6 +1303,7 @@ is right.
 
 ## Updating
 
-`npm run caches` rebuilds map shapes, then checklists, then the home
-slideshow pool (about 5 minutes); `./scripts/update-caches.sh` also commits
-and offers to push.
+`npm run caches` rebuilds map shapes, then checklists;
+`./scripts/update-caches.sh` also commits and offers to push. The home
+slideshow pool is never part of it: it only changes when you run
+`./scripts/update-random-images.sh` (or `npm run random-images`) by hand.

@@ -7,23 +7,20 @@
 #   2. country checklists public/checklists/       npm run checklists
 #                        (module: modules/checklists/, see its README.md;
 #                        after 1: it names each country's cached outline)
-#   3. home slideshow    public/images/random/,    npm run random-images
-#                        components/randomImagePool.json (needs ImageMagick 7)
+#
+# The home slideshow (public/images/random/, components/randomImagePool.json)
+# is not refreshed here: it only changes when run by hand with
+# ./scripts/update-random-images.sh (or npm run random-images).
 set -eu
 
 cd "$(dirname "$0")/.."
-
-if ! command -v magick >/dev/null 2>&1; then
-  echo "ImageMagick 7 ('magick') is not installed (needed for the slideshow)." >&2
-  exit 1
-fi
 
 # origin can be ahead when pages were edited on GitHub
 git pull --rebase --autostash
 
 npm run caches
 
-CACHES="public/map-shapes public/checklists public/images/random components/randomImagePool.json"
+CACHES="public/map-shapes public/checklists"
 # shellcheck disable=SC2086
 git add $CACHES
 

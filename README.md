@@ -73,6 +73,52 @@ npm run dev
 
 TaxonPages will be running at http://localhost:5173/
 
+## Cached data
+
+Some data is stored with the site instead of being fetched from TaxonWorks on
+every visit, so pages load faster. It is committed to the repository and only
+changes when it is rebuilt. Run every command from the project root.
+
+| Cache | Files | Used by | Rebuilt |
+|---|---|---|---|
+| Map shapes | `public/map-shapes/` | species map | automatically, every Monday |
+| Country checklists | `public/checklists/` | `/checklists` | by hand |
+| Home slideshow | `public/images/random/`, `components/randomImagePool.json` | home page | by hand only |
+
+**Map shapes and checklists together:**
+
+```
+./scripts/update-caches.sh
+```
+
+This pulls from GitHub, rebuilds the map shapes and then the checklists (the
+checklists use the shapes), commits only these two caches and asks before
+pushing. `npm run caches` does the same rebuild without committing. A single
+cache: `npm run map-shapes` or `npm run checklists`.
+
+**Map shapes** also update by themselves: the GitHub Action
+`.github/workflows/update-map-shapes.yml` runs every Monday, fetches shapes of
+newly used areas, commits them and deploys the site. You can start it by hand
+under Actions on GitHub. Details: `panels/PanelMapV2/readme.md`, "Cached
+shapes". A shape missing from the cache is fetched live, so the map stays
+complete in between.
+
+**Country checklists** are never rebuilt automatically. Rebuild after
+distributions, specimens or `modules/checklists/rules/placement.yml` change,
+and look at what changed before pushing. Details:
+`modules/checklists/README.md`, "Updating".
+
+**Home slideshow** is only updated by hand, on purpose: no other script, cron
+job or Action touches it. After adding images in TaxonWorks, run:
+
+```
+./scripts/update-random-images.sh
+```
+
+It needs ImageMagick 7 (`magick`), rebuilds the pool, commits it and asks
+before pushing. `npm run random-images` only rebuilds it. The selection rules
+are at the top of `scripts/build-random-images.mjs`.
+
 # Customization
 
 ## Pages

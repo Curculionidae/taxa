@@ -520,6 +520,10 @@ no authorship) and reuses Advanced's filter and sort functions.
   filters are disabled (sorting still works) and the count line says so.
 - When the filters leave nothing, the header stays with the message "No records
   match the current filters.", so a filter can be undone in place.
+- Layout as in Advanced: the table scrolls in its own box (at most 70 % of the
+  window height) under a sticky header; the group row (Subject, Relationship,
+  Object, Metadata) is centred and as tall as Advanced's; the header has no
+  vertical rules, the body keeps them; column names do not wrap.
 
 ## Differences from the built-in panel
 

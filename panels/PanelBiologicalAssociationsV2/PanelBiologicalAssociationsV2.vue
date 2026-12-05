@@ -218,14 +218,11 @@
         @click="clearGroupSelection"
       >&larr; {{ selectedGroup.fromStandard ? 'Back to Field Assistant' : 'Back to summary' }} ({{ selectedGroup.key }})</button>
 
-      <!-- Record count and reset, as in Advanced. Filters and sorting act on
-           every record of the taxon, not only on the page shown. -->
-      <div
-        v-if="viewMode === 'expert' && allAssociationRows.length"
-        class="mb-3 flex flex-wrap items-center gap-3 text-sm"
+      <!-- Notes on the column filters, only while there is something to say. -->
+      <p
+        v-if="rawFilterState === 'loading' || rawFilterState === 'names' || rawFilterState === 'error' || selectedGroup?.fromStandard"
+        class="mb-2 flex flex-wrap items-center gap-3 text-sm"
       >
-        <span data-testid="raw-record-count">{{ rawCountLabel }}</span>
-        <VButton size="xs" variant="secondary" outline @click="resetRawFilters">Reset filters and sorting</VButton>
         <span v-if="rawFilterState === 'loading'" role="status" class="opacity-70">Preparing the column filters…</span>
         <span v-else-if="rawFilterState === 'names'" role="status" class="opacity-70">Loading areas and citations for their filters…</span>
         <span v-else-if="rawFilterState === 'error'" role="alert">
@@ -233,16 +230,30 @@
           <VButton size="xs" variant="secondary" outline @click="retryRawFilterModel">Retry</VButton>
         </span>
         <span v-if="selectedGroup?.fromStandard" class="opacity-70">Column filters are paused for this Field Assistant selection.</span>
-      </div>
+      </p>
 
-      <VPagination
-        v-if="biologicalAssociations.length"
-        class="mb-4"
-        v-model="pagination.page"
-        :total="pagination.total"
-        :per="pagination.per"
-        @select="(value) => { loadBiologicalAssociations(value) }"
-      />
+      <!-- Pages on the left; record count and reset on the same line, aligned
+           right, as in Advanced (ts, 2026-12-05). Filters and sorting act on
+           every record of the taxon, not only on the page shown. -->
+      <div
+        v-if="viewMode === 'expert' && (biologicalAssociations.length || allAssociationRows.length)"
+        class="mb-4 flex flex-wrap items-center gap-3"
+      >
+        <VPagination
+          v-if="biologicalAssociations.length"
+          v-model="pagination.page"
+          :total="pagination.total"
+          :per="pagination.per"
+          @select="(value) => { loadBiologicalAssociations(value) }"
+        />
+        <div
+          v-if="allAssociationRows.length"
+          class="ml-auto flex flex-wrap items-center justify-end gap-3 text-sm"
+        >
+          <span data-testid="raw-record-count">{{ rawCountLabel }}</span>
+          <VButton size="xs" variant="secondary" outline @click="resetRawFilters">Reset filters and sorting</VButton>
+        </div>
+      </div>
       <!-- A scroll box of its own with a header that stays on top, as in
            AdvancedAssociationsTable: filters and sort stay in reach on a long page. -->
       <div v-if="biologicalAssociations.length || rawShowEmptyTable" class="max-h-[70vh] overflow-auto">
@@ -2094,6 +2105,12 @@ async function loadBiologicalAssociations(page = 1) {
   color: var(--color-secondary);
 }
 :deep(.raw-sort) { background-color: transparent; color: inherit; border: 0; }
+/* Less space between the group row and the column row, so the sticky header
+   takes less of the scroll box: 4 px on each side of the line between them
+   instead of VTableHeaderCell's 12 px (py-3). Kept equal in Raw data and
+   Advanced (ts, 2026-12-05). */
+:deep(.raw-header tr:first-child th) { padding-bottom: 0.25rem; }
+:deep(.raw-header tr:nth-child(2) th) { padding-top: 0.25rem; }
 /* Sticky header, as `.advanced-header`: an opaque base under VTableHeader's
    muted/30 overlay, so rows scrolling beneath it do not show through. */
 :deep(.raw-header) {

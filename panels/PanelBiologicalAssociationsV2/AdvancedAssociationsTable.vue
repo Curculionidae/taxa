@@ -16,12 +16,16 @@
     <p v-if="error" data-testid="advanced-metadata-error" role="alert" class="mb-3 text-sm">
       {{ error }} <VButton size="xs" variant="secondary" outline @click="retry">Retry</VButton>
     </p>
-    <div class="mb-3 flex flex-wrap items-center gap-3 text-sm">
-      <span data-testid="advanced-record-count">{{ countLabel }}</span>
-      <VButton size="xs" variant="secondary" outline @click="resetFilters">Reset filters and sorting</VButton>
-      <span v-if="hiddenFilterCount" class="opacity-70">{{ hiddenFilterCount }} hidden column filter(s) active</span>
+    <!-- Pages on the left; count and reset on the same line, aligned right
+         (ts, 2026-12-05). Wraps below the pages on a narrow screen. -->
+    <div class="mb-4 flex flex-wrap items-center gap-3">
+      <VPagination v-model="page" :total="filteredRows.length" :per="settings.per" />
+      <div class="ml-auto flex flex-wrap items-center justify-end gap-3 text-sm">
+        <span v-if="hiddenFilterCount" class="opacity-70">{{ hiddenFilterCount }} hidden column filter(s) active</span>
+        <span data-testid="advanced-record-count">{{ countLabel }}</span>
+        <VButton size="xs" variant="secondary" outline @click="resetFilters">Reset filters and sorting</VButton>
+      </div>
     </div>
-    <VPagination v-model="page" :total="filteredRows.length" :per="settings.per" class="mb-4" />
     <div ref="tableRoot" class="max-h-[70vh] overflow-auto">
       <VTable class="advanced-associations mx-auto">
         <VTableHeader class="advanced-header normal-case">
@@ -386,6 +390,12 @@ onBeforeUnmount(() => { disposed = true; ++imageRequest; document.removeEventLis
   );
 }
 :deep(th), :deep(td) { vertical-align: middle; }
+/* Less space between the group row and the column row, so the sticky header
+   takes less of the scroll box: 4 px on each side of the line between them
+   instead of VTableHeaderCell's 12 px (py-3). Kept equal in Raw data and
+   Advanced (ts, 2026-12-05). */
+:deep(.advanced-header tr:first-child th) { padding-bottom: 0.25rem; }
+:deep(.advanced-header tr:nth-child(2) th) { padding-top: 0.25rem; }
 :deep(.advanced-outline) {
   background-color: transparent;
   color: var(--color-base-soft);

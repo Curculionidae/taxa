@@ -40,7 +40,7 @@ test('CO/FO label uses the DWC scientificName (italic name + roman authorship), 
 
   const ba = makeBiologicalAssociation(baseData, [], [], [], basic, locality)
 
-  assert.equal(ba.subjectLabelPrefix, null)
+  assert.equal(ba.subjectAnatomicalPart, null)
   assert.equal(
     ba.subjectSpeciesHtml,
     '<i>Hypera (Kippenbergia) arator</i> (Linnaeus, 1758)'
@@ -53,7 +53,7 @@ test('CO/FO label uses the DWC scientificName (italic name + roman authorship), 
   assert.ok(!ba.subjectSpeciesHtml.includes('FieldOccurrence 5000'))
 })
 
-test('an AnatomicalPart wrapping a CO/FO keeps its part-name prefix and links the DWC name', () => {
+test('an AnatomicalPart wrapping a CO/FO keeps its part name apart and links the DWC name', () => {
   const data = {
     ...baseData,
     subject: {
@@ -69,7 +69,7 @@ test('an AnatomicalPart wrapping a CO/FO keeps its part-name prefix and links th
 
   const ba = makeBiologicalAssociation(data, [], [], [], basic, locality)
 
-  assert.equal(ba.subjectLabelPrefix, 'Nidus of ')
+  assert.equal(ba.subjectAnatomicalPart, 'nidus')
   assert.equal(
     ba.subjectSpeciesHtml,
     '<i>Hypera (Kippenbergia) arator</i> (Linnaeus, 1758)'
@@ -83,13 +83,13 @@ test('OTU entities are unchanged (no specimen name in play)', () => {
 
   // object is the Dianthus OTU: the name comes from its otu_tag span, with
   // TaxonWorks' own italics
-  assert.equal(ba.objectLabelPrefix, null)
+  assert.equal(ba.objectAnatomicalPart, null)
   assert.equal(ba.objectSpeciesHtml, '<i>Dianthus carthusianorum</i> L.')
   assert.equal(ba.objectOtuId, 1383723)
   assert.equal(ba.objectSpecimenType, null)
 })
 
-test('AnatomicalPart of a taxon (no wrapped specimen) splits into a part prefix + name', () => {
+test('AnatomicalPart of a taxon (no wrapped specimen) splits into a part term + name', () => {
   const data = {
     ...baseData,
     subject: {
@@ -105,10 +105,10 @@ test('AnatomicalPart of a taxon (no wrapped specimen) splits into a part prefix 
 
   // resolveSpecimenRef finds no CollectionObject/FieldOccurrence token, so
   // there is no specimen name and no ⓘ button; the part name is still pulled
-  // off as a prefix and the ": " head dropped from the body (same shape the
+  // off as the part term and the ": " head dropped from the body (same shape the
   // specimen-wrapping and name-span AnatomicalPart cases already produce).
   assert.equal(ba.subjectSpecimenType, null)
-  assert.equal(ba.subjectLabelPrefix, 'Larvae of ')
+  assert.equal(ba.subjectAnatomicalPart, 'larvae')
   assert.equal(
     ba.subjectSpeciesHtml,
     '<i>Hypera</i> (<i>Kippenbergia</i>) <i>arator</i> (Linnaeus, 1758)'
@@ -120,7 +120,7 @@ test('CO/FO with no DWC record shows the determination from its tag', () => {
 
   // The determination OTU has a name of its own ("Hypera arator" in bold) that
   // only repeats its taxon name, so the taxon name is shown.
-  assert.equal(ba.subjectLabelPrefix, null)
+  assert.equal(ba.subjectAnatomicalPart, null)
   assert.equal(ba.subjectSpeciesHtml, '<i>Hypera</i> (<i>Kippenbergia</i>) <i>arator</i>')
 })
 
@@ -145,7 +145,7 @@ test('a CollectionObject and a FieldOccurrence sharing a numeric id do not colli
   assert.equal(fo.subjectCollector, 'Jilg')
 })
 
-test('AnatomicalPart fallback (no DWC, no name span) keeps the part-name prefix and drops the catalog head', () => {
+test('AnatomicalPart fallback (no DWC, no name span) keeps the part name apart and drops the catalog head', () => {
   const data = {
     ...baseData,
     subject: {
@@ -158,7 +158,7 @@ test('AnatomicalPart fallback (no DWC, no name span) keeps the part-name prefix 
 
   const ba = makeBiologicalAssociation(data, [], [], [], basic, new Map())
 
-  assert.equal(ba.subjectLabelPrefix, 'Nidus of ')
+  assert.equal(ba.subjectAnatomicalPart, 'nidus')
   assert.equal(ba.subjectSpeciesHtml, 'FieldOccurrence 4996; 1234abcd-0000; Germany')
   assert.ok(!ba.subjectSpeciesHtml.startsWith('nidus:'))
 })

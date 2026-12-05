@@ -216,17 +216,19 @@
       <VTable v-if="biologicalAssociations.length" ref="rawTableRoot">
         <VTableHeader class="normal-case">
           <VTableHeaderRow>
-            <VTableHeaderCell colspan="2">Subject</VTableHeaderCell>
+            <VTableHeaderCell colspan="3">Subject</VTableHeaderCell>
             <VTableHeaderCell class="border-l-2 border-r-2">Relationship</VTableHeaderCell>
-            <VTableHeaderCell colspan="2">Object</VTableHeaderCell>
+            <VTableHeaderCell colspan="3">Object</VTableHeaderCell>
             <VTableHeaderCell class="border-l-2" colspan="3">Metadata</VTableHeaderCell>
             <VTableHeaderCell v-if="isCuratorMode" />
           </VTableHeaderRow>
           <VTableHeaderRow>
             <VTableHeaderCell>Family</VTableHeaderCell>
+            <VTableHeaderCell>Anatomical part</VTableHeaderCell>
             <VTableHeaderCell>Label</VTableHeaderCell>
             <VTableHeaderCell class="border-l-2 border-r-2">Relationship</VTableHeaderCell>
             <VTableHeaderCell>Family</VTableHeaderCell>
+            <VTableHeaderCell>Anatomical part</VTableHeaderCell>
             <VTableHeaderCell>Label</VTableHeaderCell>
             <VTableHeaderCell class="border-l-2">Depictions</VTableHeaderCell>
             <VTableHeaderCell>Area</VTableHeaderCell>
@@ -240,6 +242,9 @@
             :key="ba.id"
           >
             <VTableBodyCell>{{ ba.subjectFamily }}</VTableBodyCell>
+
+            <!-- Subject anatomical part, the term as recorded in TaxonWorks -->
+            <VTableBodyCell>{{ ba.subjectAnatomicalPart }}</VTableBodyCell>
 
             <!-- Subject label -->
             <VTableBodyCell>
@@ -256,7 +261,6 @@
                   >ⓘ</button>
                 </div>
                 <span>
-                  <span v-if="ba.subjectLabelPrefix">{{ ba.subjectLabelPrefix }}</span>
                   <RouterLink
                     v-if="ba.subjectOtuId && ba.subjectHasTaxonName && ba.subjectFamily"
                     :to="{ name: 'otus-id', params: { id: ba.subjectOtuId } }"
@@ -285,6 +289,9 @@
 
             <VTableBodyCell>{{ ba.objectFamily }}</VTableBodyCell>
 
+            <!-- Object anatomical part, the term as recorded in TaxonWorks -->
+            <VTableBodyCell>{{ ba.objectAnatomicalPart }}</VTableBodyCell>
+
             <!-- Object label -->
             <VTableBodyCell>
               <div class="flex flex-col gap-0.5" :data-copy-text="rawParticipantCopyText(ba, 'object')">
@@ -300,7 +307,6 @@
                   >ⓘ</button>
                 </div>
                 <span>
-                  <span v-if="ba.objectLabelPrefix">{{ ba.objectLabelPrefix }}</span>
                   <RouterLink
                     v-if="ba.objectOtuId && ba.objectHasTaxonName && ba.objectFamily"
                     :to="{ name: 'otus-id', params: { id: ba.objectOtuId } }"
@@ -719,7 +725,7 @@ const rawLoadState = ref('idle')
 
 function rawParticipantCopyText(row, side) {
   if (!row[side + 'SpecimenType']) return undefined
-  return plainText((row[side + 'LabelPrefix'] || '') + row[side + 'SpeciesHtml'])
+  return plainText(row[side + 'SpeciesHtml'])
     + ` (${row[side + 'SpecimenType']})`
 }
 function copyRawSelection(event) { copyTableSelection(event, rawTableRoot.value?.$el) }

@@ -180,20 +180,21 @@ function nameHtmlFromScientificName(scientificName) {
 }
 
 /**
- * Returns { prefix, html } for the label cell.
+ * Returns { part, html } for Raw data's Anatomical part and Label cells.
  *
- * OTU              → { prefix: null, html: "<i>Genus species</i>" }
- * CO / FO          → { prefix: null, html: "<i>Genus species</i> Author, Year" }
+ * OTU              → { part: null, html: "<i>Genus species</i>" }
+ * CO / FO          → { part: null, html: "<i>Genus species</i> Author, Year" }
  *                    from the specimen's DWC scientificName (`specimenName`).
- * AnatomicalPart   → { prefix: "Leaf of ", html: "<i>Genus species</i>" }
- *                    (prefix from object_label "leaf: Artemisia vulgaris"; when
- *                    the part wraps a CO/FO, `specimenName` fills the name)
- * Fallback         → { prefix, html: plain object_label text (part head removed) }
+ * AnatomicalPart   → { part: "leaf", html: "<i>Genus species</i>" }
+ *                    (part from object_label "leaf: Artemisia vulgaris", the
+ *                    term exactly as recorded in TaxonWorks; when the part
+ *                    wraps a CO/FO, `specimenName` fills the name)
+ * Fallback         → { part, html: plain object_label text (part head removed) }
  *
  * `specimenName` is the DWC scientificName resolved for a CO/FO entity (or the
  * CO/FO an AnatomicalPart wraps), passed in from the panel's DWC lookup.
- * Keeping prefix separate lets the template wrap only the species name in a
- * RouterLink to the OTU page.
+ * The part has a column of its own, so the Label cell holds only the name and
+ * the template can wrap it in a RouterLink to the OTU page.
  *
  * `dropAcceptedTail` is passed through to extractNameHtml: true once the caller
  * renders the accepted name itself.
@@ -215,36 +216,35 @@ function buildLabelParts(entity, specimenName, dropAcceptedTail = false, recorde
 
   // AnatomicalPart: object_label leads with the part name, e.g.
   // "leaf: Artemisia vulgaris" or "nidus: FieldOccurrence 4996; <uuid>; …".
-  // Split it into the "Leaf of " prefix and the remainder (used both as the
+  // Split it into the part term ("leaf") and the remainder (used both as the
   // name when a real name span is present and as the fallback body).
-  let prefix = null
+  let part = null
   let partRemainder = null
   if (isPart) {
     const label = entity.object_label || ''
     const colonIdx = label.indexOf(': ')
     if (colonIdx > 0) {
-      const raw = label.slice(0, colonIdx)
-      prefix = `${raw.charAt(0).toUpperCase() + raw.slice(1)} of `
+      part = label.slice(0, colonIdx).trim() || null
       partRemainder = label.slice(colonIdx + 2)
     }
   }
 
   if (dropAcceptedTail && (publishedHtml || speciesHtml || recordedHtml)) {
-    return { prefix, html: publishedHtml || speciesHtml || recordedHtml }
+    return { part, html: publishedHtml || speciesHtml || recordedHtml }
   }
 
   // Preferred for any CO/FO (directly, or wrapped in an AnatomicalPart): the
   // determination name from the specimen's DWC record, which carries authorship.
   if (specimenName) {
-    return { prefix, html: nameHtmlFromScientificName(specimenName) }
+    return { part, html: nameHtmlFromScientificName(specimenName) }
   }
 
   if (speciesHtml) {
-    return { prefix, html: speciesHtml }
+    return { part, html: speciesHtml }
   }
 
-  // Fallback: raw label text, minus any part-name prefix already pulled off.
-  return { prefix, html: partRemainder ?? (entity.object_label || '') }
+  // Fallback: raw label text, minus any part term already pulled off.
+  return { part, html: partRemainder ?? (entity.object_label || '') }
 }
 
 export function makeBiologicalAssociation(
@@ -292,7 +292,7 @@ export function makeBiologicalAssociation(
     id: data.id,
 
     subjectFamily:       displayFamily(basic?.subject?.family) || displayFamily(subjDwc?.family) || null,
-    subjectLabelPrefix:  subjLabel.prefix,
+    subjectAnatomicalPart: subjLabel.part,
     subjectSpeciesHtml:  subjLabel.html,
     subjectOtuId:        otuLink(subj)?.otuId || basic?.subject_otu_id || null,
     subjectHasTaxonName: hasTaxonName(subjOtu),
@@ -314,7 +314,7 @@ export function makeBiologicalAssociation(
     biologicalRelationship:    rel.name || '',
 
     objectFamily:       displayFamily(basic?.object?.family) || displayFamily(objDwc?.family) || null,
-    objectLabelPrefix:  objLabel.prefix,
+    objectAnatomicalPart: objLabel.part,
     objectSpeciesHtml:  objLabel.html,
     objectOtuId:        otuLink(obj)?.otuId || basic?.object_otu_id || null,
     objectHasTaxonName:  hasTaxonName(objOtu),
@@ -333,7 +333,7 @@ export function makeBiologicalAssociation(
 }
 
 
-/** The label prefix is anatomy; BiologicalProperty is a different concept. */
+/** The term at the head of the label is anatomy; BiologicalProperty is a different concept. */
 export function anatomicalPartName(entity) {
   if ((entity?.type || entity?.base_class) !== 'AnatomicalPart') return null
   const label = entity.label ?? entity.object_label ?? ''

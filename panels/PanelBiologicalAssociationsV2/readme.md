@@ -513,7 +513,17 @@ beneath) rather than a fake `depictions` entry:
 - `useOtuPageRequest` is called with key `panel:biological-associations-v2` to avoid cache collisions with the built-in panel
 - The `citations` plain string from the basic endpoint is kept as a fallback for rows where no structured citations are found via `/citations`
 - The subject/object "ⓘ" button opens `../_shared/DwcTable.vue` (shared with PanelMapV2 and PanelGallery — see `../_shared/readme.md`). A subject/object can be an `AnatomicalPart` wrapping a CollectionObject/FieldOccurrence (e.g. a nidus) rather than the specimen directly; `resolveSpecimenRef()` in `makeBiologicalAssociation.js` parses the wrapped specimen's type+id out of `object_label` so locality/collector lookup and the info button still work for those rows
-- **Label cell for a CO/FO entity:** a CollectionObject/FieldOccurrence subject or object has no clean taxon-name span in its `object_tag` — only a catalog-string `object_label` (`"FieldOccurrence 5000; <uuid>; <locality>"`). The panel resolves the determination name from the specimen's DWC record (`scientificName`, authorship included), fetched in the same per-OTU `dwc.json` call that supplies the Area-column locality. `buildLabelParts()` renders it italic-name + roman-authorship and the template links it to the OTU page; the "Collection Object"/"Field Occurrence" tag + ⓘ button are unaffected. When the entity is an `AnatomicalPart` wrapping the specimen, its part name stays as a `"Nidus of …"` prefix. Falls back to the raw `object_label` only when no DWC record is found (undetermined specimen, or one absent from the OTU inventory).
+- **Anatomical part columns:** Raw data has an **Anatomical part** column before the
+  **Label** of both Subject and Object, so a row reads left to right like a sentence:
+  `larvae` *Hypera postica* `feeding on` `leaf` *Medicago sativa*. The column shows the
+  term exactly as recorded in TaxonWorks (the head of the AnatomicalPart's
+  `object_label`, e.g. `larvae` from `larvae: Hypera …`), unchanged and not mapped to
+  Plant Ontology groups; it is blank when the participant is not an AnatomicalPart.
+  The Label cell holds only the name (genus and species together). Until 2026-12 the
+  part was a `"Larvae of "` prefix inside the Label cell (`subjectLabelPrefix`);
+  `makeBiologicalAssociation()` now returns `subjectAnatomicalPart` /
+  `objectAnatomicalPart` instead.
+- **Label cell for a CO/FO entity:** a CollectionObject/FieldOccurrence subject or object has no clean taxon-name span in its `object_tag` — only a catalog-string `object_label` (`"FieldOccurrence 5000; <uuid>; <locality>"`). The panel resolves the determination name from the specimen's DWC record (`scientificName`, authorship included), fetched in the same per-OTU `dwc.json` call that supplies the Area-column locality. `buildLabelParts()` renders it italic-name + roman-authorship and the template links it to the OTU page; the "Collection Object"/"Field Occurrence" tag + ⓘ button are unaffected. When the entity is an `AnatomicalPart` wrapping the specimen, its part name goes to the **Anatomical part** column (above). Falls back to the raw `object_label` only when no DWC record is found (undetermined specimen, or one absent from the OTU inventory).
 
 ## Verification
 

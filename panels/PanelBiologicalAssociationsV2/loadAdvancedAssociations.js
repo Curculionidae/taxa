@@ -1,4 +1,5 @@
 import { fetchRowsInBatches } from './loadStandardAssociations.js'
+import { mapWithConcurrency } from './concurrency.js'
 import { shortCitation, stripHtml } from '../_shared/citationText.js'
 import { areaLabel } from './areaLabel.js'
 
@@ -42,6 +43,10 @@ function citationEntry(row, sources) {
  * annotation batch. Loading complete lightweight indices makes global filters
  * accurate without downloading full association records or full-size images.
  */
+/** Metadata batches in flight per kind. Raw data loads distributions and
+ * citations side by side, so twice this many requests run at once. */
+export const METADATA_CONCURRENCY = 4
+
 export async function loadAdvancedMetadata(ids, kind, api, isCurrent = () => true, sourceCache = new Map()) {
   const config = {
     // These two requests deliberately mirror the old built-in panel. The
@@ -61,22 +66,19 @@ export async function loadAdvancedMetadata(ids, kind, api, isCurrent = () => tru
     if (typeParam) query.set(typeParam, 'BiologicalAssociation')
     return api.get(path + '?' + query, { params: { page, per } })
   }
-  const rows = []
-  // Two batches at a time per metadata kind. This bounds both URL length and
-  // API pressure while avoiding a long serial queue on genus/family pages.
-  for (let offset = 0; offset < ids.length && isCurrent(); offset += 200) {
-    const batches = [ids.slice(offset, offset + 100), ids.slice(offset + 100, offset + 200)].filter(batch => batch.length)
-    const rowKey = kind === 'depictions'
-      ? row => row.id ?? `${row.depiction_object_id}:${row.image?.id ?? row.image?.thumb ?? JSON.stringify(row)}`
-      : row => row.id
-    const results = await Promise.allSettled(batches.map(batch => fetchRowsInBatches(batch, request, isCurrent, rowKey)))
-    if (!isCurrent()) return null
-    for (const result of results) {
-      if (result.status === 'rejected') throw result.reason
-      if (!result.value) return null
-      rows.push(...result.value)
-    }
-  }
+  // Batches of 100 ids bound the URL length; METADATA_CONCURRENCY of them in
+  // flight per kind bound the pressure on the server (see concurrency.js).
+  // Two at a time in rounds until 2026-12: a genus page's 9 batches of
+  // distributions then took ~3.8 s end to end, for ~0.6 s per request.
+  const rowKey = kind === 'depictions'
+    ? row => row.id ?? `${row.depiction_object_id}:${row.image?.id ?? row.image?.thumb ?? JSON.stringify(row)}`
+    : row => row.id
+  const batches = []
+  for (let offset = 0; offset < ids.length; offset += 100) batches.push(ids.slice(offset, offset + 100))
+  const results = await mapWithConcurrency(batches,
+    METADATA_CONCURRENCY, batch => fetchRowsInBatches(batch, request, isCurrent, rowKey), isCurrent)
+  if (!results || results.some(result => !result)) return null
+  const rows = results.flat()
   if (!isCurrent()) return null
   // Resolve the sources of this batch before publishing it, so a citation is
   // never briefly linked and then demoted once its type is known.

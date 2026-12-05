@@ -525,11 +525,23 @@ no authorship) and reuses Advanced's filter and sort functions.
   so they never delay it: first the names (OTUs and accepted names, mostly
   already in hand; no classification walk, as there is no Family column), then the areas and citations
   of every record (`/asserted_distributions` and `/citations` in batches of 100
-  ids, as Advanced does) and the specimen localities (`/otus/:id/inventory/dwc.json`
-  per OTU with a specimen, shared with the Field Assistant and the visible pages).
+  ids, four batches in flight per kind, as Advanced does) and the specimen
+  localities: the DwC record of exactly the specimens the index refers to
+  (`/dwc_occurrences?collection_object_query[collection_object_id][]=…`, and
+  `field_occurrence_query[field_occurrence_id][]` for field occurrences;
+  `loadSpecimenDwc()`), 50 ids a request. 50 because the server resets the
+  HTTP/2 connection for a URL of ~6.4 KB (100 ids of this long parameter), and
+  that fails every other request in flight. Until 2026-12 this read each OTU's
+  whole `/otus/:id/inventory/dwc.json`: 297 requests on Curculionoidea, where
+  the new read needs 16, with identical values for all 887 specimens
+  (country, state, county, collector, name, family; checked 2026-12-05).
+  The batches run as a pool (`concurrency.js`), so a slow request never holds
+  back the queue; more requests in flight did not make the batches faster, since
+  each one then took longer on the server. Fewer requests is what helps.
   Until a column's values are in, its controls are disabled; a saved filter or
   sort on Area or Citations waits for them rather than acting on blanks. On a
-  large taxon the Area and Citations filters therefore become available last.
+  large taxon the Area and Citations filters therefore become available last
+  (Curculionoidea, 2886 records: ~22 s after opening the page, ~48 s before).
 - The Relationship column's filter **is** the panel's relationship selection
   (session-wide, legacy and undefined relationships off by default); the
   "Relationships (x/y)" dropdown in the toolbar is now shown only with the

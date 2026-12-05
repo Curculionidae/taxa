@@ -560,6 +560,7 @@ import {
   loadDirectionalStandardSummary,
   loadOtuScopeMembership,
   loadOtusByIds,
+  loadSpecimenDwc,
   loadStandardTaxa,
   loadSummaryIndexes,
   participantOtuId,
@@ -979,13 +980,14 @@ async function ensureRawFilterModel() {
       loadAdvancedMetadata(ids, 'distributions', makeAPIRequest, isCurrent, advancedSourceCache),
       loadAdvancedMetadata(ids, 'citations', makeAPIRequest, isCurrent, advancedSourceCache),
       // Both sides: the Area cell falls back to the locality of either
-      // participant's specimen, the Citations cell to its collector. Shares
-      // the per-OTU inventory cache with the visible pages and the Field
-      // Assistant.
-      loadStandardTaxa(rows, rows, makeAPIRequest, otuId => fetchDwcForOtu(otuId), isCurrent, otuById)
+      // participant's specimen, the Citations cell to its collector. Exactly
+      // those specimens, from /dwc_occurrences in batches of 100 ids, rather
+      // than every OTU's whole dwc.json inventory (297 requests on
+      // Curculionoidea, 2026-12). The names are already in otuById.
+      loadSpecimenDwc(rows, makeAPIRequest, isCurrent)
     ])
     if (!distributions || !citations || !specimens || !isCurrent()) return
-    rawFilterModel.value = { ...rawFilterModel.value, taxa: { otuById, dwcBySpecimen: specimens.dwcBySpecimen } }
+    rawFilterModel.value = { ...rawFilterModel.value, taxa: { otuById, dwcBySpecimen: specimens } }
     rawFilterMetadata.value = { distributions, citations }
     rawFilterState.value = 'ready'
     reapplyRawSettings()

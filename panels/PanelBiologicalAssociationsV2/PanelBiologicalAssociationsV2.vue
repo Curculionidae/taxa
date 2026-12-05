@@ -45,8 +45,10 @@
           ref="advancedToolbar"
           class="flex w-full flex-wrap items-center justify-start gap-3 sm:ml-auto sm:w-auto sm:justify-end"
         >
+          <!-- The record table filters relationships in its own column header;
+               only the grouped summary still needs this dropdown. -->
           <RelationshipFilter
-            v-if="viewMode === 'expert' && relationshipOptions.length"
+            v-if="viewMode === 'expert' && showSummary && relationshipOptions.length"
             :model-value="selectedRelationships"
             :options="relationshipOptions"
             @update:model-value="setSelectedRelationships"
@@ -216,6 +218,23 @@
         @click="clearGroupSelection"
       >&larr; {{ selectedGroup.fromStandard ? 'Back to Field Assistant' : 'Back to summary' }} ({{ selectedGroup.key }})</button>
 
+      <!-- Record count and reset, as in Advanced. Filters and sorting act on
+           every record of the taxon, not only on the page shown. -->
+      <div
+        v-if="viewMode === 'expert' && allAssociationRows.length"
+        class="mb-3 flex flex-wrap items-center gap-3 text-sm"
+      >
+        <span data-testid="raw-record-count">{{ rawCountLabel }}</span>
+        <VButton size="xs" variant="secondary" outline @click="resetRawFilters">Reset filters and sorting</VButton>
+        <span v-if="rawFilterState === 'loading'" role="status" class="opacity-70">Preparing the column filters…</span>
+        <span v-else-if="rawFilterState === 'names'" role="status" class="opacity-70">Loading areas and citations for their filters…</span>
+        <span v-else-if="rawFilterState === 'error'" role="alert">
+          Some column filters could not be prepared.
+          <VButton size="xs" variant="secondary" outline @click="retryRawFilterModel">Retry</VButton>
+        </span>
+        <span v-if="selectedGroup?.fromStandard" class="opacity-70">Column filters are paused for this Field Assistant selection.</span>
+      </div>
+
       <VPagination
         v-if="biologicalAssociations.length"
         class="mb-4"
@@ -224,7 +243,7 @@
         :per="pagination.per"
         @select="(value) => { loadBiologicalAssociations(value) }"
       />
-      <VTable v-if="biologicalAssociations.length" ref="rawTableRoot">
+      <VTable v-if="biologicalAssociations.length || rawShowEmptyTable" ref="rawTableRoot">
         <VTableHeader class="normal-case">
           <VTableHeaderRow>
             <VTableHeaderCell colspan="3">Subject</VTableHeaderCell>
@@ -233,16 +252,40 @@
             <VTableHeaderCell class="border-l-2" colspan="2">Metadata</VTableHeaderCell>
             <VTableHeaderCell v-if="isCuratorMode" />
           </VTableHeaderRow>
+          <!-- Advanced's column header: a sort button (ascending, descending,
+               off) and a checklist filter per column. -->
           <VTableHeaderRow>
-            <VTableHeaderCell>Family</VTableHeaderCell>
-            <VTableHeaderCell>Anatomical part</VTableHeaderCell>
-            <VTableHeaderCell>Label</VTableHeaderCell>
-            <VTableHeaderCell class="border-l-2 border-r-2">Relationship</VTableHeaderCell>
-            <VTableHeaderCell>Family</VTableHeaderCell>
-            <VTableHeaderCell>Anatomical part</VTableHeaderCell>
-            <VTableHeaderCell>Label</VTableHeaderCell>
-            <VTableHeaderCell class="border-l-2">Area</VTableHeaderCell>
-            <VTableHeaderCell>Citations</VTableHeaderCell>
+            <VTableHeaderCell
+              v-for="column in RAW_COLUMNS"
+              :key="column.key"
+              :class="column.cellClass"
+              :aria-sort="rawSettings.sort?.key === column.key ? (rawSettings.sort.direction === 'asc' ? 'ascending' : 'descending') : 'none'"
+            >
+              <div class="flex flex-col items-start gap-1">
+                <VButton
+                  size="xs"
+                  variant="secondary"
+                  ghost
+                  class="raw-sort whitespace-nowrap text-left"
+                  :data-active="rawSettings.sort?.key === column.key"
+                  :disabled="!rawColumnReady(column)"
+                  :aria-label="`Sort ${column.side} ${column.label}`"
+                  @click="sortRawBy(column.key)"
+                >{{ column.label }}<span data-copy-ignore> {{ rawSettings.sort?.key === column.key ? (rawSettings.sort.direction === 'asc' ? '↑' : '↓') : '↕' }}</span></VButton>
+                <span data-copy-ignore>
+                  <AssociationSelectionMenu
+                    compact
+                    :label="`Filter ${column.side} ${column.label}`"
+                    :options="rawOptionsByKey.get(column.key)"
+                    :model-value="rawSelectedValues(column.key)"
+                    :active="rawFilterActive(column.key)"
+                    :disabled="!rawFilterAvailable(column)"
+                    @update:model-value="setRawFilter(column.key, $event)"
+                    @reset="resetRawFilter(column.key)"
+                  />
+                </span>
+              </div>
+            </VTableHeaderCell>
             <VTableHeaderCell v-if="isCuratorMode" />
           </VTableHeaderRow>
         </VTableHeader>
@@ -251,7 +294,7 @@
             v-for="ba in biologicalAssociations"
             :key="ba.id"
           >
-            <VTableBodyCell>{{ ba.subjectFamily }}</VTableBodyCell>
+            <VTableBodyCell>{{ rawFamily(ba, 'subject') }}</VTableBodyCell>
 
             <!-- Subject anatomical part, the term as recorded in TaxonWorks -->
             <VTableBodyCell>{{ ba.subjectAnatomicalPart }}</VTableBodyCell>
@@ -297,7 +340,7 @@
 
             <VTableBodyCell class="border-l-2 border-r-2">{{ ba.biologicalRelationship }}</VTableBodyCell>
 
-            <VTableBodyCell>{{ ba.objectFamily }}</VTableBodyCell>
+            <VTableBodyCell>{{ rawFamily(ba, 'object') }}</VTableBodyCell>
 
             <!-- Object anatomical part, the term as recorded in TaxonWorks -->
             <VTableBodyCell>{{ ba.objectAnatomicalPart }}</VTableBodyCell>
@@ -406,7 +449,7 @@
         v-if="rawLoadState === 'ready' && !isLoading && !loadError && !biologicalAssociations.length"
         class="text-xl text-center my-8 w-full"
       >
-        No records found.
+        {{ rawShowEmptyTable ? 'No records match the current filters.' : 'No records found.' }}
       </div>
       </template>
 
@@ -452,7 +495,7 @@
  * index supplies classification without recomputing ancestry per record.
  */
 
-import { computed, defineAsyncComponent, onMounted, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onMounted, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue'
 import { makeAPIRequest } from '@/utils'
 import { useOtuPageRequest } from '@/modules/otus/helpers/useOtuPageRequest.js'
 import {
@@ -463,10 +506,21 @@ import {
   SPECIES_AND_INFRASPECIES_GROUP
 } from '@/modules/otus/constants'
 import StandardAssociationsTable from './StandardAssociationsTable.vue'
-import { advancedScope } from './browserSessionStorage.js'
+import { advancedScope, readBrowserSession, writeBrowserSession } from './browserSessionStorage.js'
 import { VIEW_MODES, VIEW_MODE_LABELS, DEFAULT_VIEW_MODE, RAW_PAGE_SIZES, readViewMode, writeViewMode, readRawPerPage, writeRawPerPage } from './viewModePreference.js'
 import { copyTableSelection } from './tableClipboard.js'
 import RelationshipFilter from './RelationshipFilter.vue'
+import AssociationSelectionMenu from './AssociationSelectionMenu.vue'
+import { nextAdvancedSort } from './advancedAssociations.js'
+import {
+  RAW_COLUMNS,
+  defaultRawSettings,
+  effectiveRawSettings,
+  filterAndSortRawRows,
+  makeRawFilterRows,
+  normalizeRawSettings,
+  rawColumnOptions
+} from './rawFilters.js'
 import {
   alphabetical,
   filterRowsByRelationships,
@@ -490,7 +544,7 @@ import {
   validateAssociationPage,
   STANDARD_SUMMARY_PAGE_SIZE
 } from './loadStandardAssociations.js'
-import { loadAdvancedClassification } from './loadAdvancedAssociations.js'
+import { loadAdvancedClassification, loadAdvancedMetadata } from './loadAdvancedAssociations.js'
 import { isSynonymPage } from '../_shared/synonymPage.js'
 import {
   indexRelationshipIds,
@@ -728,6 +782,203 @@ const dwcTableRef = ref(null)
 const rawTableRoot = ref(null)
 const rawLoadState = ref('idle')
 
+// ---- Raw data column filters and sorting (see rawFilters.js) ----
+// Like dplyr on the whole data frame: filter() and arrange() run over every
+// record of the taxon, then slice() takes the one page that is loaded in full.
+// For that every record needs a value in every column. The names come first
+// (OTUs, accepted names, families -- mostly already in hand from the index),
+// then the areas, citations and specimen localities. Both are loaded in the
+// background once the first page is on screen, so they never delay it.
+// shallowRef: these hold Maps over thousands of records; Vue only needs to
+// notice when the whole value is replaced, not track every entry.
+const rawSettings = ref(defaultRawSettings())
+const rawFilterModel = shallowRef(null) // { rows, taxa, classification }
+const rawFilterMetadata = shallowRef({}) // { distributions, citations }
+// 'idle' -> 'loading' (names) -> 'names' (areas, citations) -> 'ready' | 'error'
+const rawFilterState = ref('idle')
+let rawFilterToken = 0
+let rawFilterBusy = false
+let lastRawAppliedKey = ''
+
+const rawFilterRows = computed(() => rawFilterModel.value
+  ? makeRawFilterRows(rawFilterModel.value.rows, rawFilterModel.value.taxa,
+    rawFilterMetadata.value, rawFilterModel.value.classification)
+  : null)
+const rawFilterRowById = computed(() => rawFilterRows.value
+  && new Map(rawFilterRows.value.map(row => [String(row.id), row])))
+const rawEffectiveSettings = computed(() =>
+  effectiveRawSettings(rawSettings.value, rawFilterState.value === 'ready'))
+// One option list per column, built once per change rather than per render.
+const rawOptionsByKey = computed(() => new Map(RAW_COLUMNS.map(column => {
+  const values = column.key === 'relationship'
+    ? relationshipOptions.value
+    : rawColumnOptions(rawFilterRows.value || [], column.key, alphabetical, rawSettings.value.filters[column.key])
+  return [column.key, values.map(value => ({ value, label: value || '(Blank)' }))]
+})))
+const rawFiltersActive = computed(() => Object.keys(rawSettings.value.filters).length > 0
+  || selectedRelationships.value.length < relationshipOptions.value.length)
+// Keep the header -- and with it the way back -- when the filters leave nothing.
+const rawShowEmptyTable = computed(() => viewMode.value === 'expert' && rawLoadState.value === 'ready'
+  && !showSummary.value && rawFiltersActive.value && allAssociationRows.value.length > 0)
+const rawCountLabel = computed(() => {
+  const all = selectedGroup.value ? selectedGroup.value.count : allAssociationRows.value.length
+  const { total, page, per } = pagination.value
+  return `${total} of ${all} records`
+    + (total ? ` · page ${page} of ${Math.max(1, Math.ceil(total / per))}` : '')
+})
+
+function rawSettingsKey() {
+  return `taxonpages:raw:${advancedScope(props.taxon, props.taxonId)}`
+}
+function rawColumnReady(column) {
+  return !!rawFilterRowById.value && (!column.metadata || rawFilterState.value === 'ready')
+}
+// The relationship filter needs no extra data: it is the panel's relationship
+// selection, which the summary dropdown also uses. A Field Assistant
+// drilldown shows the records that were clicked, so it is not filtered.
+function rawFilterAvailable(column) {
+  if (selectedGroup.value?.fromStandard) return false
+  return column.key === 'relationship' ? relationshipOptions.value.length > 0 : rawColumnReady(column)
+}
+function rawFilterActive(key) {
+  return key === 'relationship'
+    ? selectedRelationships.value.length < relationshipOptions.value.length
+    : key in rawSettings.value.filters
+}
+function rawSelectedValues(key) {
+  if (key === 'relationship') return selectedRelationships.value
+  return rawSettings.value.filters[key] ?? (rawOptionsByKey.value.get(key) || []).map(option => option.value)
+}
+function rawFamily(row, side) {
+  return rawFilterRowById.value?.get(String(row.id))?.[side].family || row[side + 'Family']
+}
+
+function updateRawSettings(change) {
+  rawSettings.value = normalizeRawSettings({ ...rawSettings.value, ...change })
+  writeBrowserSession(rawSettingsKey(), rawSettings.value)
+  // A different result set starts at its own beginning, as in Advanced.
+  pagination.value = { ...pagination.value, page: 1 }
+  return loadBiologicalAssociations(1)
+}
+function setRawFilter(key, values) {
+  if (key === 'relationship') return setSelectedRelationships(values)
+  // Everything ticked is no filter at all, so a record with a new term on
+  // another page of the same scope is not hidden by an old selection.
+  const available = rawColumnOptions(rawFilterRows.value || [], key, alphabetical)
+  const selected = new Set(values)
+  const filters = { ...rawSettings.value.filters }
+  if (available.length && available.every(value => selected.has(value))) delete filters[key]
+  else filters[key] = [...values]
+  return updateRawSettings({ filters })
+}
+function resetRawFilter(key) {
+  if (key === 'relationship') {
+    return setSelectedRelationships(selectedRelationshipsForOptions(relationshipOptions.value))
+  }
+  const filters = { ...rawSettings.value.filters }
+  delete filters[key]
+  return updateRawSettings({ filters })
+}
+function sortRawBy(key) {
+  return updateRawSettings({ sort: nextAdvancedSort(rawSettings.value.sort, key) })
+}
+function resetRawFilters() {
+  rawSettings.value = defaultRawSettings()
+  writeBrowserSession(rawSettingsKey(), rawSettings.value)
+  // The relationship column returns to its default too; this reloads page 1.
+  return setSelectedRelationships(selectedRelationshipsForOptions(relationshipOptions.value))
+}
+
+/** What the current page was cut with, so a stage that makes more of the
+ * settings usable knows whether the page has to be cut again. */
+function rawAppliedKey() {
+  const effective = rawEffectiveSettings.value
+  if (!rawFilterRowById.value || (!Object.keys(effective.filters).length && !effective.sort)) return ''
+  return JSON.stringify(effective)
+}
+function reapplyRawSettings() {
+  if (viewMode.value !== 'expert' || showSummary.value) return
+  if (rawAppliedKey() === lastRawAppliedKey) return
+  pagination.value = { ...pagination.value, page: 1 }
+  return loadBiologicalAssociations(1)
+}
+
+/**
+ * Build the filter values for every record of the taxon, in two stages. Runs
+ * in the background; a change of taxon or view stops it, and the next Raw
+ * data load continues where it stopped.
+ */
+async function ensureRawFilterModel() {
+  if (viewMode.value !== 'expert' || rawFilterBusy || rawFilterState.value === 'ready') return
+  const rows = allAssociationRows.value
+  if (!rows.length) return
+  const token = rawFilterToken
+  const isCurrent = () => token === rawFilterToken && viewMode.value === 'expert'
+  rawFilterBusy = true
+  try {
+    if (!rawFilterModel.value) {
+      rawFilterState.value = 'loading'
+      const model = await loadRawFilterNames(rows, isCurrent)
+      if (!model || !isCurrent()) return
+      rawFilterModel.value = model
+      rawFilterState.value = 'names'
+      reapplyRawSettings()
+    }
+    rawFilterState.value = 'names'
+    const ids = rows.map(row => row.id)
+    const otuById = rawFilterModel.value.taxa.otuById
+    const [distributions, citations, specimens] = await Promise.all([
+      loadAdvancedMetadata(ids, 'distributions', makeAPIRequest, isCurrent, advancedSourceCache),
+      loadAdvancedMetadata(ids, 'citations', makeAPIRequest, isCurrent, advancedSourceCache),
+      // Both sides: the Area cell falls back to the locality of either
+      // participant's specimen, the Citations cell to its collector. Shares
+      // the per-OTU inventory cache with the visible pages and the Field
+      // Assistant.
+      loadStandardTaxa(rows, rows, makeAPIRequest, otuId => fetchDwcForOtu(otuId), isCurrent, otuById)
+    ])
+    if (!distributions || !citations || !specimens || !isCurrent()) return
+    rawFilterModel.value = { ...rawFilterModel.value, taxa: { otuById, dwcBySpecimen: specimens.dwcBySpecimen } }
+    rawFilterMetadata.value = { distributions, citations }
+    rawFilterState.value = 'ready'
+    reapplyRawSettings()
+  } catch (error) {
+    if (isCurrent()) {
+      rawFilterState.value = 'error'
+      reportLoadError(error, { view: 'raw', phase: 'column filters', route: '/asserted_distributions, /citations' })
+    }
+  } finally {
+    if (token === rawFilterToken) {
+      rawFilterBusy = false
+      // Interrupted by a switch of view: start again on the next visit.
+      if (rawFilterState.value === 'loading') rawFilterState.value = 'idle'
+    }
+  }
+}
+
+function retryRawFilterModel() {
+  rawFilterState.value = rawFilterModel.value ? 'names' : 'idle'
+  return ensureRawFilterModel()
+}
+
+/** Names and families of every participant, the way Advanced resolves them. */
+async function loadRawFilterNames(rows, isCurrent) {
+  const ids = [...new Set(rows.flatMap(row => ['subject', 'object'].map(side => participantOtuId(row, side)))
+    .filter(Boolean).map(String))]
+  // Every OTU another view or page has already loaded is reused.
+  const otuById = new Map([...standardTaxa.value.otuById, ...expertOtuById, ...advancedTaxa.value.otuById])
+  const otus = await loadOtusByIds(ids.filter(id => !otuById.has(id)), makeAPIRequest, isCurrent, 3)
+  if (!otus || !isCurrent()) return null
+  otus.forEach(otu => otuById.set(String(otu.id), otu))
+  if (!await resolveAcceptedNames(otuById, ids, makeAPIRequest, isCurrent) || !isCurrent()) return null
+  const classification = await loadAdvancedClassificationFor(rows, otuById, isCurrent)
+  if (!classification || !isCurrent()) return null
+  return {
+    rows: fillAssociationFamilies(rows, otuById, new Map(), rows),
+    taxa: { otuById, dwcBySpecimen: new Map() },
+    classification
+  }
+}
+
 function rawParticipantCopyText(row, side) {
   if (!row[side + 'SpecimenType']) return undefined
   return plainText(row[side + 'SpeciesHtml'])
@@ -825,6 +1076,15 @@ onMounted(() => {
     forcedSummary.value = false
     biologicalAssociations.value = []
     pagination.value = { page: 1, per: rawPer.value, total: 0 }
+    // Filter values belong to the taxon; the settings to the scope, restored
+    // here rather than at setup because the server render has no storage.
+    rawFilterToken++
+    rawFilterBusy = false
+    rawFilterModel.value = null
+    rawFilterMetadata.value = {}
+    rawFilterState.value = 'idle'
+    lastRawAppliedKey = ''
+    rawSettings.value = normalizeRawSettings(readBrowserSession(rawSettingsKey()))
     loadCurrentView()
   }, { immediate: true })
 })
@@ -930,6 +1190,8 @@ async function loadCurrentView() {
       forcedSummary.value = true
       await loadSummary()
     }
+    // The page is on screen; prepare the column filters behind it.
+    if (viewMode.value === 'expert' && !showSummary.value) void ensureRawFilterModel()
   }
 }
 
@@ -1610,7 +1872,16 @@ async function loadBiologicalAssociations(page = 1) {
       const candidates = selectedGroup.value?.fromStandard
         ? allAssociationRows.value
         : filterRowsByRelationships(allAssociationRows.value, selectedRelationships.value)
-      const eligible = candidates.filter(row => !groupIds || groupIds.has(row.id))
+      // The column filters and the sort act here, on every record, before the
+      // page is cut (filter() and arrange(), then slice()). Until the filter
+      // values are loaded the index order stands and nothing is filtered.
+      const eligible = filterAndSortRawRows(
+        candidates.filter(row => !groupIds || groupIds.has(row.id)),
+        rawFilterRowById.value,
+        rawEffectiveSettings.value,
+        { applyFilters: !selectedGroup.value?.fromStandard }
+      )
+      lastRawAppliedKey = rawAppliedKey()
       visibleTotal = eligible.length
       if (!visibleTotal) {
         pagination.value = { page: 1, per: pagination.value.per, total: 0 }
@@ -1791,6 +2062,21 @@ async function loadBiologicalAssociations(page = 1) {
   font-size: var(--text-sm);
   line-height: var(--text-sm--line-height);
 }
+
+/* Raw data's column header controls, styled as in AdvancedAssociationsTable
+   (scoped styles there do not reach this table). */
+:deep(.advanced-outline) {
+  background-color: transparent;
+  color: var(--color-base-soft);
+  border: 1px solid var(--color-base-soft);
+}
+:deep(.advanced-outline[data-active="true"]) {
+  border-color: var(--color-secondary);
+}
+:deep(.advanced-filter[data-active="true"]) {
+  color: var(--color-secondary);
+}
+:deep(.raw-sort) { background-color: transparent; color: inherit; border: 0; }
 
 /* VPagination marks the current page with `bg-primary`. In the dark theme
    `--tp-primary` is rgb(23,23,23) on a rgb(38,38,38) card -- a contrast of

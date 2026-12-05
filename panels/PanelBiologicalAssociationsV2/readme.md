@@ -168,9 +168,10 @@ pages.
   interpreted as anatomy.
 - The Field Assistant table omits the Relationship column, and has no
   relationship dropdown: the evidence rule above decides each row's colour, not
-  whether the row is there. A
-  checkbox dropdown in **Raw data** lists every available relationship. Raw data applies
-  the selected relationship IDs on the server before pagination. Relationships containing `legacy` or
+  whether the row is there. In **Raw data** the Relationship column's filter
+  (with the grouped summary, a checkbox dropdown in the toolbar) lists every
+  available relationship; the selection is applied to the index before the page
+  is cut. Relationships containing `legacy` or
   `undefined relationship` are initially disabled; informative relationships
   are enabled. Manual choices apply across taxon pages and newly opened tabs
   during the browser session. A session cookie validates preferences held in
@@ -480,6 +481,46 @@ Assistant's: both leave out the same unnamed OTUs. Still loaded per page and per
 OTU: `/otus/:id/inventory/dwc.json` for every OTU with a specimen on the page,
 which is the whole inventory of that OTU.
 
+**Raw data column filters and sorting, like Advanced (2026-12-05).** Every
+column header of the record table has Advanced's two controls: a sort button
+(ascending, descending, off; off is the index order) and a checklist filter with
+search, *Select all*, *Reset to default* and *Apply* (`AssociationSelectionMenu.vue`,
+the same component). A count line above the table reads "X of Y records · page p
+of n", next to **Reset filters and sorting**. Filters and sorting act on **every
+record of the taxon**, not on the page shown: they run on the index rows in the
+browser before the page is cut, and only the visible page is then loaded in full
+(in R terms `filter()` and `arrange()` on the whole data frame, then `slice()`).
+The logic lives in `rawFilters.js` (tested in `rawFilters.test.js`); it turns each
+index row into Advanced's column values with `makeAdvancedRows` (recorded names,
+no authorship) and reuses Advanced's filter and sort functions.
+
+- Values per column: Family (classification, as in Advanced; the Family cell
+  shows the same value once it is known), Anatomical part (the term as recorded,
+  blank for none), Label (the recorded name, "… now …" with the name in current
+  use for a synonym), Relationship, Area (asserted distributions, else the
+  specimen's country: state: county), Citations (one term per publication, pages
+  dropped; the collector stands in where there is no citation).
+- The values are prepared in the background once the first page is on screen,
+  so they never delay it: first the names and families (OTUs, accepted names and
+  the classification walk, mostly already in hand), then the areas and citations
+  of every record (`/asserted_distributions` and `/citations` in batches of 100
+  ids, as Advanced does) and the specimen localities (`/otus/:id/inventory/dwc.json`
+  per OTU with a specimen, shared with the Field Assistant and the visible pages).
+  Until a column's values are in, its controls are disabled; a saved filter or
+  sort on Area or Citations waits for them rather than acting on blanks. On a
+  large taxon the Area and Citations filters therefore become available last.
+- The Relationship column's filter **is** the panel's relationship selection
+  (session-wide, legacy and undefined relationships off by default); the
+  "Relationships (x/y)" dropdown in the toolbar is now shown only with the
+  grouped summary. Its *Reset to default* restores that default.
+- The other filters and the sort are kept for the browser session per target
+  group and rank (`taxonpages:raw:<advancedScope>`), separate from Advanced's,
+  and restored on mount. Everything ticked counts as no filter.
+- A Field Assistant drilldown shows exactly the records that were clicked: its
+  filters are disabled (sorting still works) and the count line says so.
+- When the filters leave nothing, the header stays with the message "No records
+  match the current filters.", so a filter can be undone in place.
+
 ## Differences from the built-in panel
 
 - **Depictions** are not shown in Raw data (column removed 2026-12-05). Advanced has an optional Depictions column; its thumbnails open the shared `../_shared/ImageLightbox.vue` with figure label and attribution
@@ -534,7 +575,8 @@ beneath) rather than a fake `depictions` entry:
 - The `citations` plain string from the basic endpoint is kept as a fallback for rows where no structured citations are found via `/citations`
 - The subject/object "ⓘ" button opens `../_shared/DwcTable.vue` (shared with PanelMapV2 and PanelGallery — see `../_shared/readme.md`). A subject/object can be an `AnatomicalPart` wrapping a CollectionObject/FieldOccurrence (e.g. a nidus) rather than the specimen directly; `resolveSpecimenRef()` in `makeBiologicalAssociation.js` parses the wrapped specimen's type+id out of `object_label` so locality/collector lookup and the info button still work for those rows
 - **Anatomical part columns:** Raw data has an **Anatomical part** column before the
-  **Label** of both Subject and Object, so a row reads left to right like a sentence:
+  **Label** of both Subject and Object (headed **Anat. part** in Raw data and Advanced
+  since 2026-12-05, to keep the columns narrow), so a row reads left to right like a sentence:
   `larvae` *Hypera postica* `feeding on` `leaf` *Medicago sativa*. The column shows the
   term exactly as recorded in TaxonWorks (the head of the AnatomicalPart's
   `object_label`, e.g. `larvae` from `larvae: Hypera …`), unchanged and not mapped to

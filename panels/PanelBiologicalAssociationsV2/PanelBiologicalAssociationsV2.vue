@@ -274,7 +274,8 @@
             <VTableHeaderCell v-if="isCuratorMode" />
           </VTableHeaderRow>
           <!-- Advanced's column header: a sort button (ascending, descending,
-               off) and a checklist filter per column. -->
+               off) and a checklist filter per column. The Label column has two,
+               Genus and Species of the name in current use. -->
           <VTableHeaderRow>
             <VTableHeaderCell
               v-for="column in RAW_COLUMNS"
@@ -292,16 +293,19 @@
                   :aria-label="`Sort ${column.side} ${column.label}`"
                   @click="sortRawBy(column.key)"
                 >{{ column.label }}<span data-copy-ignore> {{ rawSettings.sort?.key === column.key ? (rawSettings.sort.direction === 'asc' ? '↑' : '↓') : '↕' }}</span></VButton>
-                <span data-copy-ignore>
+                <span data-copy-ignore class="flex flex-wrap gap-1">
                   <AssociationSelectionMenu
+                    v-for="filter in column.filters"
+                    :key="filter.key"
                     compact
-                    :label="`Filter ${column.side} ${column.label}`"
-                    :options="rawOptionsByKey.get(column.key)"
-                    :model-value="rawSelectedValues(column.key)"
-                    :active="rawFilterActive(column.key)"
-                    :disabled="!rawFilterAvailable(column)"
-                    @update:model-value="setRawFilter(column.key, $event)"
-                    @reset="resetRawFilter(column.key)"
+                    :text="column.filters.length > 1 ? `Filter ${filter.label}` : ''"
+                    :label="`Filter ${filter.side} ${filter.label}${filter.current ? ' (current name)' : ''}`"
+                    :options="rawOptionsByKey.get(filter.key)"
+                    :model-value="rawSelectedValues(filter.key)"
+                    :active="rawFilterActive(filter.key)"
+                    :disabled="!rawFilterAvailable(filter)"
+                    @update:model-value="setRawFilter(filter.key, $event)"
+                    @reset="resetRawFilter(filter.key)"
                   />
                 </span>
               </div>
@@ -531,6 +535,7 @@ import AssociationSelectionMenu from './AssociationSelectionMenu.vue'
 import { nextAdvancedSort } from './advancedAssociations.js'
 import {
   RAW_COLUMNS,
+  RAW_FILTERS,
   defaultRawSettings,
   effectiveRawSettings,
   filterAndSortRawRows,
@@ -538,6 +543,7 @@ import {
   normalizeRawSettings,
   rawColumnOptions,
   rawOptionLabel,
+  rawOptionRows,
   rawPartLabel
 } from './rawFilters.js'
 import {
@@ -565,6 +571,7 @@ import {
 } from './loadStandardAssociations.js'
 import { loadAdvancedClassification, loadAdvancedMetadata } from './loadAdvancedAssociations.js'
 import { isSynonymPage } from '../_shared/synonymPage.js'
+import { createTaxonScope, keepRowsWithinTaxon } from './currentNameScope.js'
 import {
   indexRelationshipIds,
   readSessionRelationshipPreferences,
@@ -834,12 +841,30 @@ const rawFilterRowById = computed(() => rawFilterRows.value
   && new Map(rawFilterRows.value.map(row => [String(row.id), row])))
 const rawEffectiveSettings = computed(() =>
   effectiveRawSettings(rawSettings.value, rawFilterState.value === 'ready'))
+// The records the table can show before any column filter: those the
+// Relationship column lets through, or the records of a Field Assistant
+// drilldown (which ignores the relationship selection). One definition for
+// the page cut (loadBiologicalAssociations) and for the filter menus, so a
+// menu never offers a term the table then cannot show.
+const rawCandidateRows = computed(() => {
+  const group = selectedGroup.value
+  // A drilldown out of Standard already names its records by id, chosen by
+  // the evidence rule rather than the dropdown. Applying the relationship
+  // filter on top would show fewer records than the count that was clicked.
+  const rows = group?.fromStandard
+    ? allAssociationRows.value
+    : filterRowsByRelationships(allAssociationRows.value, selectedRelationships.value)
+  if (!group) return rows
+  const ids = new Set(group.ids)
+  return rows.filter(row => ids.has(row.id))
+})
+const rawOptionSource = computed(() => rawOptionRows(rawFilterRows.value, rawCandidateRows.value))
 // One option list per column, built once per change rather than per render.
-const rawOptionsByKey = computed(() => new Map(RAW_COLUMNS.map(column => {
-  const values = column.key === 'relationship'
+const rawOptionsByKey = computed(() => new Map(RAW_FILTERS.map(({ key }) => {
+  const values = key === 'relationship'
     ? relationshipOptions.value
-    : rawColumnOptions(rawFilterRows.value || [], column.key, alphabetical, rawSettings.value.filters[column.key])
-  return [column.key, values.map(value => ({ value, label: rawOptionLabel(column.key, value) }))]
+    : rawColumnOptions(rawOptionSource.value, key, alphabetical, rawSettings.value.filters[key])
+  return [key, values.map(value => ({ value, label: rawOptionLabel(key, value) }))]
 })))
 const rawFiltersActive = computed(() => Object.keys(rawSettings.value.filters).length > 0
   || selectedRelationships.value.length < relationshipOptions.value.length)
@@ -862,9 +887,9 @@ function rawColumnReady(column) {
 // The relationship filter needs no extra data: it is the panel's relationship
 // selection, which the summary dropdown also uses. A Field Assistant
 // drilldown shows the records that were clicked, so it is not filtered.
-function rawFilterAvailable(column) {
+function rawFilterAvailable(filter) {
   if (selectedGroup.value?.fromStandard) return false
-  return column.key === 'relationship' ? relationshipOptions.value.length > 0 : rawColumnReady(column)
+  return filter.key === 'relationship' ? relationshipOptions.value.length > 0 : rawColumnReady(filter)
 }
 function rawFilterActive(key) {
   return key === 'relationship'
@@ -887,7 +912,7 @@ function setRawFilter(key, values) {
   if (key === 'relationship') return setSelectedRelationships(values)
   // Everything ticked is no filter at all, so a record with a new term on
   // another page of the same scope is not hidden by an old selection.
-  const available = rawColumnOptions(rawFilterRows.value || [], key, alphabetical)
+  const available = rawColumnOptions(rawOptionSource.value, key, alphabetical)
   const selected = new Set(values)
   const filters = { ...rawSettings.value.filters }
   if (available.length && available.every(value => selected.has(value))) delete filters[key]
@@ -1042,6 +1067,33 @@ function fetchDwcForOtu(otuId, errorSet = null) {
       }
       return []
     })
+}
+
+// Only today's taxa (ts, 2026-12-05): a record whose name in current use lies
+// outside this page's taxon -- entered under an old combination or a synonym
+// TaxonWorks keeps below it (Phytonomus fasciculatus, now Brachypera
+// (Antidonus) dauci, on Hypera), or brought in as a coordinate OTU -- belongs
+// to the page of its current taxon, which reads it as well. A synonym's own
+// page (no coordinatify) keeps what is recorded under its name. See
+// currentNameScope.js. The scope is rebuilt per page; the TaxonName records it
+// climbs through are shared with Advanced's classification walk.
+let pageTaxonScope = null
+function currentPageTaxonScope() {
+  if (!coordinatify.value || props.taxon?.id == null) return null
+  if (pageTaxonScope?.pageId !== String(props.taxon.id)) {
+    pageTaxonScope = createTaxonScope(props.taxon, makeAPIRequest, advancedClassificationCache)
+  }
+  return pageTaxonScope
+}
+
+/** keepRowsWithinTaxon() for this page. A failed lookup keeps every row. */
+async function keepWithinPageTaxon(rows, sides, otuById, isCurrent, view) {
+  try {
+    return await keepRowsWithinTaxon(rows, sides, otuById, currentPageTaxonScope(), isCurrent)
+  } catch (error) {
+    reportLoadError(error, { view, phase: 'current-name scope', route: '/taxon_names' })
+    return rows
+  }
 }
 
 function reportLoadError(error, context) {
@@ -1269,8 +1321,15 @@ async function ensureSummary(requestId) {
   if (!otuScope || !otus || !isCurrent()) return null
   otus.forEach(otu => otuById.set(String(otu.id), otu))
   const namedRows = rows.filter(row => associationHasTaxonNames(row, otuById))
-  const { asSubject, asObject } = splitAssociationsByDirection(namedRows, subjectIds, objectIds, otuScope)
-  return { asSubject, asObject, otuById, hasExcluded: namedRows.length !== rows.length }
+  const split = splitAssociationsByDirection(namedRows, subjectIds, objectIds, otuScope)
+  // Only today's taxa: each side is judged by the participant that is this
+  // taxon on it (the subject of asSubject, the object of asObject).
+  const asSubject = await keepWithinPageTaxon(split.asSubject, ['subject'], otuById, isCurrent, 'raw')
+  if (!asSubject || !isCurrent()) return null
+  const asObject = await keepWithinPageTaxon(split.asObject, ['object'], otuById, isCurrent, 'raw')
+  if (!asObject || !isCurrent()) return null
+  const outside = split.asSubject.length - asSubject.length + split.asObject.length - asObject.length
+  return { asSubject, asObject, otuById, hasExcluded: namedRows.length !== rows.length || outside > 0 }
 }
 
 async function loadSummary() {
@@ -1337,6 +1396,15 @@ async function loadStandardView() {
     if (!data || !isCurrent()) return
     if (standardDwcErrors.size) {
       standardIndexError.value = 'Some specimen details could not be loaded.'
+    }
+    // Only today's taxa. ensureSummary (flat ranks) has done this already; the
+    // directional summary of a collapsed rank has not.
+    if (!isFlatRank.value) {
+      const asSubject = await keepWithinPageTaxon(result.asSubject, ['subject'], data.otuById, isCurrent, 'standard')
+      if (!asSubject || !isCurrent()) return
+      const asObject = await keepWithinPageTaxon(result.asObject, ['object'], data.otuById, isCurrent, 'standard')
+      if (!asObject || !isCurrent()) return
+      result = { ...result, asSubject, asObject }
     }
 
     const allRows = [...new Map([
@@ -1488,6 +1556,13 @@ async function loadAdvancedRows() {
         // falling back to ancestry, which is the only thing an OTU without a
         // TaxonName has left. Pure, so it costs nothing.
         rows = fillAssociationFamilies(data, taxa.otuById, new Map(), data)
+        // Only today's taxa, as in Raw data and the Field Assistant. The index
+        // does not say which side is this taxon, so a record stays when either
+        // participant is within it; the object is only looked up where the
+        // subject is not.
+        const scoped = await keepWithinPageTaxon(rows, ['subject', 'object'], taxa.otuById, isCurrent, 'advanced')
+        if (!scoped || !isCurrent()) return
+        rows = scoped
       } catch (metadataError) {
         if (isCurrent()) {
           advancedMetadataError.value = 'Some taxonomy could not be loaded.'
@@ -1889,19 +1964,14 @@ async function loadBiologicalAssociations(page = 1) {
     // both drop the same unnamed OTUs.
     const indexInHand = summaryLoaded.value || allAssociationRows.value.length > 0
     if (indexInHand) {
-      const groupIds = selectedGroup.value && new Set(selectedGroup.value.ids)
-      // A drilldown out of Standard already names its records by id, chosen
-      // by the evidence rule rather than the dropdown. Applying the
-      // relationship filter on top would show fewer records than the count
-      // that was clicked.
-      const candidates = selectedGroup.value?.fromStandard
-        ? allAssociationRows.value
-        : filterRowsByRelationships(allAssociationRows.value, selectedRelationships.value)
-      // The column filters and the sort act here, on every record, before the
-      // page is cut (filter() and arrange(), then slice()). Until the filter
-      // values are loaded the index order stands and nothing is filtered.
+      // The relationship selection (or the drilldown's records) first --
+      // rawCandidateRows, the same rows the filter menus offer their terms
+      // from. Then the column filters and the sort act here, on every record,
+      // before the page is cut (filter() and arrange(), then slice()). Until
+      // the filter values are loaded the index order stands and nothing is
+      // filtered.
       const eligible = filterAndSortRawRows(
-        candidates.filter(row => !groupIds || groupIds.has(row.id)),
+        rawCandidateRows.value,
         rawFilterRowById.value,
         rawEffectiveSettings.value,
         { applyFilters: !selectedGroup.value?.fromStandard }

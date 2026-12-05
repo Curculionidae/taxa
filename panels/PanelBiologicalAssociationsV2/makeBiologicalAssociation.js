@@ -166,6 +166,29 @@ function publishedName(entity, otu, otuLink) {
   return ownName && nameKey(ownName) !== nameKey(published.cached) ? null : taxonNameHtml(published)
 }
 
+/**
+ * The name a specimen's determination OTU carries now, for the Label cell of a
+ * CO/FO (or an AnatomicalPart wrapping one) whose OTU is not a synonym. The OTU
+ * record is the same source the "now" name, the link, Advanced and Raw data's
+ * Genus/Species filters read; the specimen's DwC record is not: TaxonWorks
+ * rebuilds that index separately, and it can still hold a name from before a
+ * transfer -- "Hypera lunata Wollaston, 1854" for an FO filed under
+ * Brachypera (Antidonus) lunata (ts, 2026-12-05). Null leaves the DwC name in
+ * charge: an OTU without a TaxonName, or one with a name of its own.
+ */
+function determinationName(otu) {
+  const taxonName = otu?.taxon_name
+  if (!taxonName?.cached) return null
+  if (otu.name && nameKey(otu.name) !== nameKey(taxonName.cached)) return null
+  const rank = String(taxonName.rank_string || '')
+  const oneWord = plainText(taxonName.cached).split(/\s+/).filter(Boolean).length === 1
+  // Determined to genus: "Carex sp.", without the genus author (see extractNameHtml)
+  if (/::GenusGroup::/.test(rank) || (!rank && oneWord)) {
+    return `${taxonName.cached_html || `<i>${escHtml(taxonName.cached)}</i>`} sp.`
+  }
+  return taxonNameHtml(taxonName)
+}
+
 function taxonNameHtml(taxonName) {
   const name = taxonName?.cached_html || (taxonName?.cached ? `<i>${escHtml(taxonName.cached)}</i>` : '')
   if (!name) return null
@@ -199,8 +222,9 @@ function nameHtmlFromScientificName(scientificName) {
  * `dropAcceptedTail` is passed through to extractNameHtml: true once the caller
  * renders the accepted name itself.
  *
- * DWC's scientificName is always the *valid* name, not the one the specimen was
- * determined as. When the determination is a synonym (`dropAcceptedTail`), it
+ * DWC's scientificName is meant to be the *valid* name, not the one the specimen
+ * was determined as (and may lag behind it: see determinationName, which is
+ * preferred whenever the OTU record is in hand). When the determination is a synonym (`dropAcceptedTail`), it
  * would repeat the accepted name the caller appends ("indefinitus now
  * indefinitus", OTU 722800). The recorded name then comes from the object_tag's
  * "det. <otu_tag>" span, or -- for an AnatomicalPart wrapping the specimen,
@@ -208,7 +232,7 @@ function nameHtmlFromScientificName(scientificName) {
  * A plant synonym published in another genus reads wrong in both; its
  * `publishedHtml` (see publishedName) then replaces them.
  */
-function buildLabelParts(entity, specimenName, dropAcceptedTail = false, recordedHtml = null, otuLink = null, publishedHtml = null) {
+function buildLabelParts(entity, specimenName, dropAcceptedTail = false, recordedHtml = null, otuLink = null, publishedHtml = null, determinationHtml = null) {
   // "sp." for a genus-only determination of a specimen, also when an
   // AnatomicalPart (a nidus, an egg) wraps that specimen.
   const speciesHtml = extractNameHtml(entity.object_tag, dropAcceptedTail, !!resolveSpecimenRef(entity), otuLink)
@@ -234,7 +258,11 @@ function buildLabelParts(entity, specimenName, dropAcceptedTail = false, recorde
   }
 
   // Preferred for any CO/FO (directly, or wrapped in an AnatomicalPart): the
-  // determination name from the specimen's DWC record, which carries authorship.
+  // determination OTU's TaxonName as it stands now (determinationName), else
+  // the name from the specimen's DWC record. Both carry authorship.
+  if (determinationHtml) {
+    return { part, html: determinationHtml }
+  }
   if (specimenName) {
     return { part, html: nameHtmlFromScientificName(specimenName) }
   }
@@ -283,10 +311,12 @@ export function makeBiologicalAssociation(
 
   const subjLabel = buildLabelParts(subj, subjDwc?.scientificName || null, !!subjAccepted,
     subjAccepted ? recordedName(subjOtu) : null, otuLink(subj),
-    subjAccepted ? publishedName(subj, subjOtu, otuLink(subj)) : null)
+    subjAccepted ? publishedName(subj, subjOtu, otuLink(subj)) : null,
+    subjSpecimen && !subjAccepted ? determinationName(subjOtu) : null)
   const objLabel  = buildLabelParts(obj, objDwc?.scientificName || null, !!objAccepted,
     objAccepted ? recordedName(objOtu) : null, otuLink(obj),
-    objAccepted ? publishedName(obj, objOtu, otuLink(obj)) : null)
+    objAccepted ? publishedName(obj, objOtu, otuLink(obj)) : null,
+    objSpecimen && !objAccepted ? determinationName(objOtu) : null)
 
   return {
     id: data.id,

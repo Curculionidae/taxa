@@ -130,6 +130,26 @@ pages.
   reads "*Carex* L."; only a specimen determined to genus reads "*Carex* sp.".
   The Field Assistant view is unaffected: it groups by TaxonName and already
   shows and links the taxon.
+- **Only today's taxa (ts, 2026-12-05).** A valid name's page shows a record
+  only when the participant that is this taxon has its *current* name (its own
+  valid name, or the valid name its synonym points at) at or below the page's
+  TaxonName. TaxonWorks' `descendants` scope also reads invalid names filed below
+  the page -- the Hypera page received "Phytonomus fasciculatus" (Phytonomus is a
+  synonym under Hypera (Hypera)), now Brachypera (Antidonus) dauci -- and
+  `coordinatify` then adds the valid name's OTU. Those records are left out and
+  stay on the page of their current taxon, which reads them through
+  `coordinatify`. Same rule in all three views: Raw data and the Field Assistant
+  judge the side the taxon is on (the subject of `asSubject`, the object of
+  `asObject`), Advanced keeps a record when either participant is inside (the
+  object is only looked up where the subject is not). TaxonWorks has no "is A
+  below B" request, so `currentNameScope.js` climbs the parent chain of the
+  current names with the existing `/taxon_names?taxon_name_id[]=` request, one
+  level per request for all names at once, sharing ancestors with Advanced's
+  classification walk; a chain stops at the page, the root or a rank group
+  broader than the page's (a few requests on a genus page). Not applied on a
+  synonym's page or the root. A name that cannot be looked up keeps its record.
+  The Raw data fallback without the index (TaxonWorks pages the records itself)
+  is not narrowed.
 - Associations stored under nomenclatural synonyms and combinations are included
   through TaxonWorks' `coordinatify` OTU expansion. Only on the valid name's page:
   on a synonym's page (`taxon.is_valid === false`) every query leaves
@@ -496,8 +516,9 @@ no authorship) and reuses Advanced's filter and sort functions.
 
 - Values per column: Anat. part (the term as recorded, listed like its cell
   without "of": capitalised for the Subject, lower case for the Object; blank
-  for none), Label (the recorded name, "… now …" with the name in current
-  use for a synonym), Relationship, Area (asserted distributions, else the
+  for none), Label (sorted as it reads: the recorded name, "… now …" with the
+  name in current use for a synonym; filtered by two menus of its own, see
+  below), Relationship, Area (asserted distributions, else the
   specimen's country: state: county), Citations (one term per publication, pages
   dropped; the collector stands in where there is no citation).
 - The values are prepared in the background once the first page is on screen,
@@ -513,11 +534,33 @@ no authorship) and reuses Advanced's filter and sort functions.
   (session-wide, legacy and undefined relationships off by default); the
   "Relationships (x/y)" dropdown in the toolbar is now shown only with the
   grouped summary. Its *Reset to default* restores that default.
+- Every other filter menu offers only the terms of records the relationship
+  selection lets through (`rawOptionRows()` in `rawFilters.js`; the same
+  `rawCandidateRows` the page is cut from). Before 2026-12-05 the menus listed
+  the terms of all records, so on Hypera the Genus filter offered Brachypera,
+  whose records (Hypera lunata, now Brachypera (Antidonus) lunata) are probably
+  on legacy relationships: picking it gave "0 of 664 records". Tick the
+  legacy relationships and the term comes back. A term that is selected but
+  hidden this way stays listed, so it can be undone.
 - The other filters and the sort are kept for the browser session per target
   group and rank (`taxonpages:raw:<advancedScope>`), separate from Advanced's,
   and restored on mount. Everything ticked counts as no filter.
 - A Field Assistant drilldown shows exactly the records that were clicked: its
   filters are disabled (sorting still works) and the count line says so.
+- **Label: Genus and Species filters (2026-12-05).** Instead of one filter the
+  Label column of Subject and Object has two, the buttons **Filter Genus** and
+  **Filter Species** (`text` prop of `AssociationSelectionMenu.vue`; Advanced still
+  shows "Filter"). Both list the **name in current use only**: a record entered
+  under a synonym is found under its accepted genus and species, and the
+  recorded genus is not offered. Species is the binomial ("Hypera postica"), so
+  one epithet in two genera stays two species; subgenus and everything below
+  species (subspecies, subsp., var.) are dropped, so "Hypera postica tenuis" is
+  Hypera postica. A genus-rank name has a genus and a blank species; family-group
+  and higher names and participants without a TaxonName are blank in both. The
+  rank comes from the TaxonName's `rank_string` (ICZN `SpeciesGroup`, ICN
+  `SpeciesAndInfraspeciesGroup`, `GenusGroup`); `currentGenusSpecies()` in
+  `rawFilters.js`, tested case by case in `rawFilters.test.js`. The two filters
+  combine with each other and with every other column (AND).
 - When the filters leave nothing, the header stays with the message "No records
   match the current filters.", so a filter can be undone in place.
 - Layout as in Advanced: the table scrolls in its own box (at most 70 % of the
@@ -593,7 +636,7 @@ beneath) rather than a fake `depictions` entry:
   part was a `"Larvae of "` prefix inside the Label cell (`subjectLabelPrefix`);
   `makeBiologicalAssociation()` now returns `subjectAnatomicalPart` /
   `objectAnatomicalPart` instead.
-- **Label cell for a CO/FO entity:** a CollectionObject/FieldOccurrence subject or object has no clean taxon-name span in its `object_tag` — only a catalog-string `object_label` (`"FieldOccurrence 5000; <uuid>; <locality>"`). The panel resolves the determination name from the specimen's DWC record (`scientificName`, authorship included), fetched in the same per-OTU `dwc.json` call that supplies the Area-column locality. `buildLabelParts()` renders it italic-name + roman-authorship and the template links it to the OTU page; the "Collection Object"/"Field Occurrence" tag + ⓘ button are unaffected. When the entity is an `AnatomicalPart` wrapping the specimen, its part name goes to the **Anatomical part** column (above). Falls back to the raw `object_label` only when no DWC record is found (undetermined specimen, or one absent from the OTU inventory).
+- **Label cell for a CO/FO entity:** a CollectionObject/FieldOccurrence subject or object has no clean taxon-name span in its `object_tag` — only a catalog-string `object_label` (`"FieldOccurrence 5000; <uuid>; <locality>"`). The panel resolves the determination name from the specimen's DWC record (`scientificName`, authorship included), fetched in the same per-OTU `dwc.json` call that supplies the Area-column locality. `buildLabelParts()` renders it italic-name + roman-authorship and the template links it to the OTU page; the "Collection Object"/"Field Occurrence" tag + ⓘ button are unaffected. When the entity is an `AnatomicalPart` wrapping the specimen, its part name goes to the **Anatomical part** column (above). Falls back to the raw `object_label` only when no DWC record is found (undetermined specimen, or one absent from the OTU inventory). **Since 2026-12-05 the determination OTU's own TaxonName comes first** (`determinationName()`), whenever that OTU is loaded, has a TaxonName, no name of its own and is not a synonym: TaxonWorks' DwC index can lag behind a transfer, and on Hypera it still read "Hypera lunata Wollaston, 1854" for field occurrences filed under *Brachypera (Antidonus) lunata*, so the cell showed an old name without "now" while the Genus filter (OTU record) placed the row in Brachypera. A genus-rank determination reads "Genus sp.". The DwC record still supplies locality, collector and family; a synonym OTU keeps "recorded now current".
 
 ## Verification
 

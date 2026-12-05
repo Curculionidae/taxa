@@ -4,7 +4,7 @@
     :data-active="active" :aria-pressed="compact ? active : undefined"
     :aria-label="label" :aria-expanded="open" :aria-controls="menuId" aria-haspopup="true" :disabled="disabled"
     @click="open = !open" @keydown.escape="close">
-    {{ compact ? 'Filter' : label }}
+    {{ compact ? text || 'Filter' : label }}
   </VButton>
   <Teleport to="body">
     <div v-if="open" ref="overlay" :id="menuId" role="group" :aria-label="label"
@@ -46,6 +46,9 @@ const props = defineProps({
   options: { type: Array, default: () => [] },
   modelValue: { type: Array, default: () => [] },
   compact: Boolean, active: Boolean, disabled: Boolean, requiredSelection: Boolean,
+  // A compact button reads "Filter"; a column with more than one filter names
+  // each one instead (Raw data's Label: "Filter Genus", "Filter Species").
+  text: { type: String, default: '' },
   searchable: { type: Boolean, default: true }
 })
 const emit = defineEmits(['update:modelValue', 'reset'])

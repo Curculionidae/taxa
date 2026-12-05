@@ -18,8 +18,9 @@ Put this directory (PanelBiologicalAssociationsV2) into the panels folder on the
 
 ## Field Assistant, Advanced and Raw data views
 
-By default the panel opens in the **Field Assistant** on every taxonomic rank. The buttons at
-the upper left select **Field Assistant**, **Advanced**, and **Raw data**. Raw data
+By default the panel opens in **Raw data** on every taxonomic rank (`DEFAULT_VIEW_MODE` in
+`viewModePreference.js`). The buttons at
+the upper left select, in this order, **Raw data**, **Advanced** and **Field Assistant**. Raw data
 preserves the original detailed table, family/genus summaries, citations, images
 and specimen modals.
 
@@ -29,11 +30,11 @@ and validated by the shared browser-session cookie, so it is not scoped to one
 rank or target group, and it expires with the browser session. Someone
 comparing several taxa in Advanced therefore keeps Advanced. The view is
 restored on mount rather than in the initial state, because the server renders
-this panel too and has no storage to read; both renders start in the Field
-Assistant, and the restored view is in place before the first request. A
+this panel too and has no storage to read; both renders start in Raw data,
+and the restored view is in place before the first request. A
 Records drilldown into Raw data is a round trip with its own back button and
 does not overwrite the saved view; only the three buttons do. A stored view
-this panel no longer has falls back to the Field Assistant.
+this panel no longer has falls back to Raw data.
 
 > In code the first view is still called `standard`: `viewMode === 'standard'`,
 > `StandardAssociationsTable.vue`, `standardEvidence.js`. Only its label changed.
@@ -565,7 +566,7 @@ a tap leaves the popover stuck open), and a row leaving the table taking its
 popover with it. `viewModePreference.test.js` covers the saved view: the three
 views keeping their labels and their order, a choice read back by the next page
 and the next tab, the preference dying with the browser session, a stored view
-the panel no longer has falling back to the Field Assistant (and an unknown one
+the panel no longer has falling back to Raw data (and an unknown one
 never being written), and blocked storage leaving the default in place instead
 of throwing. The panel-level suite adds the restore itself and a Records
 drilldown into Raw data leaving the saved view alone.

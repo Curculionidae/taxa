@@ -470,7 +470,7 @@ import {
 } from '@/modules/otus/constants'
 import StandardAssociationsTable from './StandardAssociationsTable.vue'
 import { advancedScope } from './browserSessionStorage.js'
-import { VIEW_MODES, VIEW_MODE_LABELS, readViewMode, writeViewMode } from './viewModePreference.js'
+import { VIEW_MODES, VIEW_MODE_LABELS, DEFAULT_VIEW_MODE, readViewMode, writeViewMode } from './viewModePreference.js'
 import { copyTableSelection } from './tableClipboard.js'
 import RelationshipFilter from './RelationshipFilter.vue'
 import {
@@ -621,7 +621,7 @@ const summaryAsSubjectRows = ref([]) // this taxon (or descendants) is the subje
 const summaryAsObjectRows  = ref([]) // this taxon (or descendants) is the object
 const summaryLoaded = ref(false)
 const hasExcludedAssociations = ref(false)
-const viewMode = ref('standard')
+const viewMode = ref(DEFAULT_VIEW_MODE)
 const standardReady = ref(false)
 const standardLoadState = ref('idle')
 const standardIndexComplete = ref(false)
@@ -854,9 +854,10 @@ function refreshExpertRelationships() {
 /**
  * Restoring the saved view belongs on mount, not in the ref's initial value:
  * the server renders this panel too, and it has no browser storage to read.
- * Starting both renders in the Field Assistant keeps hydration in step, and
- * the mount below switches the view before the first request goes out, so a
- * restored Advanced does not load the Field Assistant's index first.
+ * Starting both renders in the default view (Raw data, DEFAULT_VIEW_MODE)
+ * keeps hydration in step, and the mount below switches the view before the
+ * first request goes out, so a restored Advanced or Field Assistant does not
+ * load the default view's data first.
  */
 function restoreViewMode() {
   viewMode.value = readViewMode()

@@ -454,10 +454,27 @@ Set via `bind:` in `taxa_page.yml`, same mechanism as `subMaxImages` on the gall
 
 | Prop | Type | Default | Description |
 |---|---|---|---|
-| `collapseAboveRank` | String | `'SpeciesGroup'` | Rank-group cutoff, inclusive: this rank and anything narrower (e.g. `'GenusGroup'` → genus, species, infraspecies) shows the flat per-record table in Raw data view; anything broader always shows the grouped family/genus summary. One of `'HigherClassificationGroup'`, `'FamilyGroup'`, `'GenusGroup'`, `'SpeciesGroup'`, `'SpeciesAndInfraspeciesGroup'` (same values as `rank_group` elsewhere in `taxa_page.yml`). |
+| `collapseAboveRank` | String | `'SpeciesGroup'` | Rank-group cutoff, inclusive: this rank and anything narrower (e.g. `'GenusGroup'` → genus, species, infraspecies) shows the flat per-record table in Raw data view; anything broader always shows the grouped family/genus summary. One of `'HigherClassificationGroup'`, `'FamilyGroup'`, `'GenusGroup'`, `'SpeciesGroup'`, `'SpeciesAndInfraspeciesGroup'` (same values as `rank_group` elsewhere in `taxa_page.yml`). `'HigherClassificationGroup'`, the broadest, means *never collapse*: every page lists its records, also the project root, whose rank matches no group. This site uses it since 2026-12-05. |
 | `collapseThreshold` | Number | `Infinity` | A flat-eligible page still escalates to the grouped summary if its record count exceeds this. `Infinity` (the default) disables the escalation. |
 
 In Raw data view, a flat-eligible page (per `collapseAboveRank`) loads the flat table first; if its total exceeds `collapseThreshold` it then re-fetches as the grouped summary instead. Pages above the rank cutoff go straight to the grouped summary and never pay for the flat fetch.
+
+**Raw data pages from the index, like Advanced (2026-12-05).** Before any
+details, Raw data reads the taxon's whole `/biological_associations/basic` index
+(the same read the Field Assistant makes; it also feeds the relationship
+dropdown). The flat table is then cut from those rows in the browser: count,
+page, relationship filter and summary-group drilldown are worked out locally,
+and the expensive full endpoint `/biological_associations?extend[]=object,subject,biological_relationship`
+is asked only for the 50 ids of the visible page (`biological_association_id[]`),
+as are distributions, citations and the `/basic` page. A family or the project
+root therefore costs the same per page as a species; only the one index read
+grows with the taxon. The records keep the index order across pages. The old
+server-scoped query (`otu_query[taxon_name_id][]` + `descendants`, relationship
+ids resolved through `/biological_relationships`) remains only as the fallback
+when the index could not be read. Raw data's count now equals the Field
+Assistant's: both leave out the same unnamed OTUs. Still loaded per page and per
+OTU: `/otus/:id/inventory/dwc.json` for every OTU with a specimen on the page,
+which is the whole inventory of that OTU.
 
 ## Differences from the built-in panel
 

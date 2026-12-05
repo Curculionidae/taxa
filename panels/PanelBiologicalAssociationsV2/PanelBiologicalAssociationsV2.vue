@@ -584,9 +584,23 @@ const coordinatify = computed(() => !isSynonymPage(props.taxon))
 
 const isFlatRank = computed(() => {
   const cutoffIndex = RANK_ORDER.indexOf(props.collapseAboveRank)
+  // The broadest cutoff means "never collapse": every page lists its records,
+  // also one whose rank matches no group (the project root).
+  if (cutoffIndex === 0) return true
   const rankIndex = RANK_ORDER.findIndex((group) => props.taxon?.rank_string?.includes(group))
   if (cutoffIndex === -1 || rankIndex === -1) return false
   return rankIndex >= cutoffIndex
+})
+
+// Advanced's own scope rule, independent of Raw data's collapse setting: a
+// species page reads the page OTU's own associations, every broader page the
+// TaxonName's descendants. It used isFlatRank until 2026-12-05; once Raw data
+// lists records on every rank (collapseAboveRank 'HigherClassificationGroup'),
+// that sent a subfamily page to its own OTU, which holds no records, and left
+// Advanced empty.
+const isSpeciesRankPage = computed(() => {
+  const rankIndex = RANK_ORDER.findIndex((group) => props.taxon?.rank_string?.includes(group))
+  return rankIndex >= RANK_ORDER.indexOf(SPECIES_GROUP)
 })
 
 // Set once a flat-rank page's fetched total exceeds collapseThreshold — see
@@ -1108,7 +1122,7 @@ async function loadAdvancedRows() {
   loadError.value = ''
   try {
     const expand = coordinatify.value ? { 'otu_query[coordinatify]': true } : {}
-    const scope = isFlatRank.value
+    const scope = isSpeciesRankPage.value
       ? { ...expand, 'otu_query[otu_id][]': props.otuId }
       : {
           ...expand,
@@ -1544,36 +1558,26 @@ async function loadBiologicalAssociations(page = 1) {
   loadError.value = ''
 
   try {
-    // The full endpoint filters by relationship id, while /basic exposes the
-    // human-readable names used by the dropdown. Resolve that mapping once per
-    // panel instance and let TaxonWorks filter before applying pagination.
-    // A drilldown out of Standard already names its records by id, chosen by
-    // the evidence rule rather than the dropdown. Applying the relationship
-    // filter on top would show fewer records than the count that was clicked.
-    const filterRelationships = !selectedGroup.value?.fromStandard
-      && relationshipOptions.value.length > 0
-      && selectedRelationships.value.length < relationshipOptions.value.length
-    let relationshipIds = null
-    if (filterRelationships) {
-      if (!await ensureRelationshipIds(requestId)) return
-      relationshipIds = relationshipIdsForSelection(
-        selectedRelationships.value,
-        relationshipIdsByName.value
-      )
-      if (!relationshipIds.length) {
-        pagination.value = { page: 1, per: props.per, total: 0 }
-        rawLoadState.value = 'ready'
-        return
-      }
-    }
-
-    let scope = scopeQueryString(relationshipIds)
+    let scope
     let visibleTotal = null
     let requestPage = page
-    if (hasExcludedAssociations.value) {
-      // Remove unnamed OTUs before slicing. Query only this page's IDs so the
-      // full endpoint cannot bring excluded rows back or leave holes in pages.
+    let pageIds = null
+    // The same strategy as Advanced: the whole /basic index of the taxon is
+    // already in hand (loadCurrentView reads it before any details, and a
+    // Field Assistant drilldown brings it along), so paging, the relationship
+    // filter and the summary groups are worked out on those rows in the
+    // browser. The expensive full endpoint is then asked only for the ids of
+    // the one visible page -- never for a taxon-wide, descendant-expanded
+    // query -- so a family or the project root costs the same per page as a
+    // species. It also keeps Raw data's count equal to the Field Assistant's:
+    // both drop the same unnamed OTUs.
+    const indexInHand = summaryLoaded.value || allAssociationRows.value.length > 0
+    if (indexInHand) {
       const groupIds = selectedGroup.value && new Set(selectedGroup.value.ids)
+      // A drilldown out of Standard already names its records by id, chosen
+      // by the evidence rule rather than the dropdown. Applying the
+      // relationship filter on top would show fewer records than the count
+      // that was clicked.
       const candidates = selectedGroup.value?.fromStandard
         ? allAssociationRows.value
         : filterRowsByRelationships(allAssociationRows.value, selectedRelationships.value)
@@ -1585,11 +1589,35 @@ async function loadBiologicalAssociations(page = 1) {
         return
       }
       page = Math.min(page, Math.ceil(visibleTotal / pagination.value.per))
+      pageIds = eligible
+        .slice((page - 1) * pagination.value.per, page * pagination.value.per)
+        .map(row => row.id)
       const query = new URLSearchParams()
-      eligible.slice((page - 1) * pagination.value.per, page * pagination.value.per)
-        .forEach(row => query.append('biological_association_id[]', row.id))
+      pageIds.forEach(id => query.append('biological_association_id[]', id))
       scope = query.toString()
       requestPage = 1
+    } else {
+      // Fallback without the index: let TaxonWorks scope, filter and page.
+      // The full endpoint filters by relationship id, while /basic exposes
+      // the human-readable names used by the dropdown, so resolve that
+      // mapping once per panel instance.
+      const filterRelationships = !selectedGroup.value?.fromStandard
+        && relationshipOptions.value.length > 0
+        && selectedRelationships.value.length < relationshipOptions.value.length
+      let relationshipIds = null
+      if (filterRelationships) {
+        if (!await ensureRelationshipIds(requestId)) return
+        relationshipIds = relationshipIdsForSelection(
+          selectedRelationships.value,
+          relationshipIdsByName.value
+        )
+        if (!relationshipIds.length) {
+          pagination.value = { page: 1, per: props.per, total: 0 }
+          rawLoadState.value = 'ready'
+          return
+        }
+      }
+      scope = scopeQueryString(relationshipIds)
     }
     const params = { per: pagination.value.per, page: requestPage }
     const response = await useOtuPageRequest(
@@ -1599,7 +1627,11 @@ async function loadBiologicalAssociations(page = 1) {
       })
     )
     const validated = validateAssociationPage(response, requestPage, row => row.id)
-    const { data } = validated
+    // An id query comes back in TaxonWorks' own order; keep the index order
+    // the page was cut from, so records do not move between pages.
+    const data = pageIds
+      ? [...validated.data].sort((x, y) => pageIds.indexOf(x.id) - pageIds.indexOf(y.id))
+      : validated.data
 
     if (requestId !== loadRequestId) return
     const associationIds = data.map((d) => d.id)

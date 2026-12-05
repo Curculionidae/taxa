@@ -12,8 +12,9 @@ import {
 } from './advancedAssociations.js'
 import { citationWithoutPages } from '../_shared/citationText.js'
 
+// No Family column (ts, 2026-12-05): the part and the name read as one phrase.
 const participantColumns = side => [
-  ['family', 'Family'], ['part', 'Anat. part'], ['label', 'Label']
+  ['part', 'Anat. part'], ['label', 'Label']
 ].map(([field, label]) => ({ key: `${side}.${field}`, side, field, label }))
 
 /** The Raw data table's columns, in table order. `metadata` names what has
@@ -73,6 +74,25 @@ export function makeRawFilterRows(indexRows, taxa, metadata = {}, classification
     subject: { ...row.subject, label: rawLabel(row.subject) },
     object: { ...row.object, label: rawLabel(row.object) }
   }))
+}
+
+/** A part term as it reads in the cell, followed by "of" (ts, 2026-12-05).
+ * The Subject starts the row's sentence, so its part is capitalised:
+ * "Larvae of" Hypera postica feeding on "leaf of" Medicago sativa. The Object
+ * stands mid-sentence and keeps the recorded lower case. Empty stays empty. */
+export function rawPartLabel(part, capitalize = true) {
+  const term = String(part ?? '').trim()
+  if (!term) return ''
+  return `${capitalize ? term.charAt(0).toUpperCase() + term.slice(1) : term} of`
+}
+
+/** How a filter option is listed. A part keeps its recorded term as the
+ * value, so saved selections and Advanced's terms stay the same, and is
+ * shown like its cell (capitalised on the Subject side), without "of". */
+export function rawOptionLabel(key, value) {
+  if (!value) return '(Blank)'
+  if (!key.endsWith('.part')) return value
+  return rawPartLabel(value, key === 'subject.part').replace(/ of$/, '')
 }
 
 /** The distinct, sorted terms a column's filter offers. `kept` adds terms

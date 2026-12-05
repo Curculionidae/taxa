@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   RAW_COLUMNS, effectiveRawSettings, filterAndSortRawRows, makeRawFilterRows, normalizeRawSettings,
-  rawColumnOptions, rawLabel
+  rawColumnOptions, rawLabel, rawOptionLabel, rawPartLabel
 } from './rawFilters.js'
 
 const otu = (id, taxonId, cached, extra = {}) => ({
@@ -40,8 +40,8 @@ test('filter rows carry the Raw data columns, the recorded name first', () => {
   assert.equal(rows[1].object.part, 'leaf')
   assert.equal(rows[1].relationship, 'reared from')
   assert.deepEqual(RAW_COLUMNS.map(column => column.key), [
-    'subject.family', 'subject.part', 'subject.label', 'relationship',
-    'object.family', 'object.part', 'object.label', 'area', 'citations'])
+    'subject.part', 'subject.label', 'relationship',
+    'object.part', 'object.label', 'area', 'citations'])
 })
 
 test('a filter keeps only matching records, in index order', () => {
@@ -90,4 +90,16 @@ test('saved settings are checked, and the relationship filter is not stored here
 test('rawLabel falls back to the genus or family name', () => {
   assert.equal(rawLabel({ speciesNames: [], genusNames: [{ name: 'Hypera' }], familyNames: [] }), 'Hypera')
   assert.equal(rawLabel({ speciesNames: [], genusNames: [], familyNames: [{ name: 'Fabaceae' }] }), 'Fabaceae')
+})
+
+test('a Subject part reads "Larvae of", an Object part "leaf of"; filters drop the "of"', () => {
+  assert.equal(rawPartLabel('larvae'), 'Larvae of')
+  assert.equal(rawPartLabel('adult female'), 'Adult female of')
+  assert.equal(rawPartLabel('leaf', false), 'leaf of')
+  assert.equal(rawPartLabel(''), '')
+  assert.equal(rawPartLabel(null), '')
+  assert.equal(rawOptionLabel('subject.part', 'larvae'), 'Larvae')
+  assert.equal(rawOptionLabel('object.part', 'leaf'), 'leaf')
+  assert.equal(rawOptionLabel('object.part', ''), '(Blank)')
+  assert.equal(rawOptionLabel('relationship', 'feeding on'), 'feeding on')
 })

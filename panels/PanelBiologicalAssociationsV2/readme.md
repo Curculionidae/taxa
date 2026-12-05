@@ -494,15 +494,15 @@ The logic lives in `rawFilters.js` (tested in `rawFilters.test.js`); it turns ea
 index row into Advanced's column values with `makeAdvancedRows` (recorded names,
 no authorship) and reuses Advanced's filter and sort functions.
 
-- Values per column: Family (classification, as in Advanced; the Family cell
-  shows the same value once it is known), Anatomical part (the term as recorded,
-  blank for none), Label (the recorded name, "… now …" with the name in current
+- Values per column: Anat. part (the term as recorded, listed like its cell
+  without "of": capitalised for the Subject, lower case for the Object; blank
+  for none), Label (the recorded name, "… now …" with the name in current
   use for a synonym), Relationship, Area (asserted distributions, else the
   specimen's country: state: county), Citations (one term per publication, pages
   dropped; the collector stands in where there is no citation).
 - The values are prepared in the background once the first page is on screen,
-  so they never delay it: first the names and families (OTUs, accepted names and
-  the classification walk, mostly already in hand), then the areas and citations
+  so they never delay it: first the names (OTUs and accepted names, mostly
+  already in hand; no classification walk, as there is no Family column), then the areas and citations
   of every record (`/asserted_distributions` and `/citations` in batches of 100
   ids, as Advanced does) and the specimen localities (`/otus/:id/inventory/dwc.json`
   per OTU with a specimen, shared with the Field Assistant and the visible pages).
@@ -581,10 +581,14 @@ beneath) rather than a fake `depictions` entry:
 - **Anatomical part columns:** Raw data has an **Anatomical part** column before the
   **Label** of both Subject and Object (headed **Anat. part** in Raw data and Advanced
   since 2026-12-05, to keep the columns narrow), so a row reads left to right like a sentence:
-  `larvae` *Hypera postica* `feeding on` `leaf` *Medicago sativa*. The column shows the
-  term exactly as recorded in TaxonWorks (the head of the AnatomicalPart's
-  `object_label`, e.g. `larvae` from `larvae: Hypera …`), unchanged and not mapped to
-  Plant Ontology groups; it is blank when the participant is not an AnatomicalPart.
+  `Larvae of` *Hypera postica* `feeding on` `leaf of` *Medicago sativa*. The column shows the
+  term as recorded in TaxonWorks (the head of the AnatomicalPart's
+  `object_label`, e.g. `larvae` from `larvae: Hypera …`), not mapped to Plant Ontology
+  groups, followed by "of"; only the Subject's part, which starts the sentence, is
+  capitalised (`rawPartLabel()` in `rawFilters.js`, ts 2026-12-05; Advanced keeps
+  the bare term); it is blank when
+  the participant is not an AnatomicalPart. Raw data has **no Family columns** since
+  2026-12-05 (ts): Subject and Object are Anat. part and Label only.
   The Label cell holds only the name (genus and species together). Until 2026-12 the
   part was a `"Larvae of "` prefix inside the Label cell (`subjectLabelPrefix`);
   `makeBiologicalAssociation()` now returns `subjectAnatomicalPart` /

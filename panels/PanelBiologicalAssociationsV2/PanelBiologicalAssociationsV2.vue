@@ -314,10 +314,8 @@
             v-for="ba in biologicalAssociations"
             :key="ba.id"
           >
-            <VTableBodyCell>{{ rawFamily(ba, 'subject') }}</VTableBodyCell>
-
-            <!-- Subject anatomical part, the term as recorded in TaxonWorks -->
-            <VTableBodyCell>{{ ba.subjectAnatomicalPart }}</VTableBodyCell>
+            <!-- Subject anatomical part, read into the label: "Larvae of" -->
+            <VTableBodyCell>{{ rawPartLabel(ba.subjectAnatomicalPart) }}</VTableBodyCell>
 
             <!-- Subject label -->
             <VTableBodyCell>
@@ -360,10 +358,8 @@
 
             <VTableBodyCell class="border-l-2 border-r-2">{{ ba.biologicalRelationship }}</VTableBodyCell>
 
-            <VTableBodyCell>{{ rawFamily(ba, 'object') }}</VTableBodyCell>
-
-            <!-- Object anatomical part, the term as recorded in TaxonWorks -->
-            <VTableBodyCell>{{ ba.objectAnatomicalPart }}</VTableBodyCell>
+            <!-- Object anatomical part, mid-sentence so lower case: "leaf of" -->
+            <VTableBodyCell>{{ rawPartLabel(ba.objectAnatomicalPart, false) }}</VTableBodyCell>
 
             <!-- Object label -->
             <VTableBodyCell>
@@ -540,7 +536,9 @@ import {
   filterAndSortRawRows,
   makeRawFilterRows,
   normalizeRawSettings,
-  rawColumnOptions
+  rawColumnOptions,
+  rawOptionLabel,
+  rawPartLabel
 } from './rawFilters.js'
 import {
   alphabetical,
@@ -815,9 +813,9 @@ const rawLoadState = ref('idle')
 const rawSettings = ref(defaultRawSettings())
 // The group row above the column headers.
 const RAW_HEADER_GROUPS = [
-  { label: 'Subject', span: 3 },
+  { label: 'Subject', span: 2 },
   { label: 'Relationship', span: 1 },
-  { label: 'Object', span: 3 },
+  { label: 'Object', span: 2 },
   { label: 'Metadata', span: 2 }
 ]
 const rawFilterModel = shallowRef(null) // { rows, taxa, classification }
@@ -841,7 +839,7 @@ const rawOptionsByKey = computed(() => new Map(RAW_COLUMNS.map(column => {
   const values = column.key === 'relationship'
     ? relationshipOptions.value
     : rawColumnOptions(rawFilterRows.value || [], column.key, alphabetical, rawSettings.value.filters[column.key])
-  return [column.key, values.map(value => ({ value, label: value || '(Blank)' }))]
+  return [column.key, values.map(value => ({ value, label: rawOptionLabel(column.key, value) }))]
 })))
 const rawFiltersActive = computed(() => Object.keys(rawSettings.value.filters).length > 0
   || selectedRelationships.value.length < relationshipOptions.value.length)
@@ -876,9 +874,6 @@ function rawFilterActive(key) {
 function rawSelectedValues(key) {
   if (key === 'relationship') return selectedRelationships.value
   return rawSettings.value.filters[key] ?? (rawOptionsByKey.value.get(key) || []).map(option => option.value)
-}
-function rawFamily(row, side) {
-  return rawFilterRowById.value?.get(String(row.id))?.[side].family || row[side + 'Family']
 }
 
 function updateRawSettings(change) {
@@ -988,7 +983,11 @@ function retryRawFilterModel() {
   return ensureRawFilterModel()
 }
 
-/** Names and families of every participant, the way Advanced resolves them. */
+/**
+ * Names of every participant, the way Advanced resolves them. No
+ * classification walk: Raw data has no Family column (removed 2026-12-05), so
+ * the index's own family is enough for the few names that need one to read.
+ */
 async function loadRawFilterNames(rows, isCurrent) {
   const ids = [...new Set(rows.flatMap(row => ['subject', 'object'].map(side => participantOtuId(row, side)))
     .filter(Boolean).map(String))]
@@ -998,12 +997,10 @@ async function loadRawFilterNames(rows, isCurrent) {
   if (!otus || !isCurrent()) return null
   otus.forEach(otu => otuById.set(String(otu.id), otu))
   if (!await resolveAcceptedNames(otuById, ids, makeAPIRequest, isCurrent) || !isCurrent()) return null
-  const classification = await loadAdvancedClassificationFor(rows, otuById, isCurrent)
-  if (!classification || !isCurrent()) return null
   return {
     rows: fillAssociationFamilies(rows, otuById, new Map(), rows),
     taxa: { otuById, dwcBySpecimen: new Map() },
-    classification
+    classification: new Map()
   }
 }
 

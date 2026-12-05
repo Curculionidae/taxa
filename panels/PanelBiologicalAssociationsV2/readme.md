@@ -466,7 +466,11 @@ dropdown). The flat table is then cut from those rows in the browser: count,
 page, relationship filter and summary-group drilldown are worked out locally,
 and the expensive full endpoint `/biological_associations?extend[]=object,subject,biological_relationship`
 is asked only for the 50 ids of the visible page (`biological_association_id[]`),
-as are distributions, citations and the `/basic` page. A family or the project
+as are distributions, citations and the `/basic` page. The page size is the reader's
+choice of **50 or 100** (`RAW_PAGE_SIZES`), a dropdown in the middle of the toolbar where
+Advanced shows its own; it starts at the `per` prop, is kept for the browser session like the
+view (`readRawPerPage`/`writeRawPerPage` in `viewModePreference.js`) and keeps the first
+visible record in view when changed. It is independent of Advanced's own page size. A family or the project
 root therefore costs the same per page as a species; only the one index read
 grows with the taxon. The records keep the index order across pages. The old
 server-scoped query (`otu_query[taxon_name_id][]` + `descendants`, relationship

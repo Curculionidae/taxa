@@ -13,7 +13,7 @@
     >
 
       <div class="mb-4 items-center gap-3"
-        :class="viewMode === 'advanced' ? 'grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr]' : 'flex flex-wrap'">
+        :class="viewMode === 'advanced' || viewMode === 'expert' ? 'grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr]' : 'flex flex-wrap'">
         <div
           role="group"
           aria-label="Association view"
@@ -30,6 +30,17 @@
           >{{ VIEW_MODE_LABELS[mode] }}</VButton>
         </div>
         <div v-show="viewMode === 'advanced'" ref="advancedRowsToolbar" class="flex justify-center" />
+        <!-- Raw data's records per page, in the slot where Advanced shows its own. -->
+        <div v-if="viewMode === 'expert'" class="flex justify-center">
+          <SelectInput
+            v-if="!showSummary"
+            :model-value="pagination.per"
+            aria-label="Rows per page"
+            @update:model-value="setRawPerPage(Number($event))"
+          >
+            <option v-for="size in RAW_PAGE_SIZES" :key="size" :value="size">{{ size }}</option>
+          </SelectInput>
+        </div>
         <div
           ref="advancedToolbar"
           class="flex w-full flex-wrap items-center justify-start gap-3 sm:ml-auto sm:w-auto sm:justify-end"
@@ -453,7 +464,7 @@ import {
 } from '@/modules/otus/constants'
 import StandardAssociationsTable from './StandardAssociationsTable.vue'
 import { advancedScope } from './browserSessionStorage.js'
-import { VIEW_MODES, VIEW_MODE_LABELS, DEFAULT_VIEW_MODE, readViewMode, writeViewMode } from './viewModePreference.js'
+import { VIEW_MODES, VIEW_MODE_LABELS, DEFAULT_VIEW_MODE, RAW_PAGE_SIZES, readViewMode, writeViewMode, readRawPerPage, writeRawPerPage } from './viewModePreference.js'
 import { copyTableSelection } from './tableClipboard.js'
 import RelationshipFilter from './RelationshipFilter.vue'
 import {
@@ -700,6 +711,9 @@ const headerCount = computed(() => {
 
 const biologicalAssociations = ref([])
 const isLoading = ref(false)
+// Raw data's records per page: the `per` prop until the reader picks 50 or
+// 100 (restored on mount, like the view). Every pagination reset uses it.
+const rawPer = ref(props.per)
 const pagination = ref({
   page: 1,
   per: props.per,
@@ -810,7 +824,7 @@ onMounted(() => {
     selectedGroup.value = null
     forcedSummary.value = false
     biologicalAssociations.value = []
-    pagination.value = { page: 1, per: props.per, total: 0 }
+    pagination.value = { page: 1, per: rawPer.value, total: 0 }
     loadCurrentView()
   }, { immediate: true })
 })
@@ -839,7 +853,7 @@ function refreshExpertRelationships() {
   selectedGroup.value = null
   forcedSummary.value = false
   biologicalAssociations.value = []
-  pagination.value = { page: 1, per: props.per, total: 0 }
+  pagination.value = { page: 1, per: rawPer.value, total: 0 }
   return loadCurrentView()
 }
 
@@ -853,6 +867,21 @@ function refreshExpertRelationships() {
  */
 function restoreViewMode() {
   viewMode.value = readViewMode()
+  rawPer.value = readRawPerPage(props.per)
+  pagination.value = { ...pagination.value, per: rawPer.value }
+}
+
+/**
+ * Change Raw data's page size and keep the first visible record in view, as
+ * Advanced does: record 51 at 50 per page is on page 1 at 100 per page.
+ */
+function setRawPerPage(per) {
+  if (!RAW_PAGE_SIZES.includes(per) || per === pagination.value.per) return
+  const firstRecord = (pagination.value.page - 1) * pagination.value.per
+  rawPer.value = per
+  writeRawPerPage(per)
+  pagination.value = { ...pagination.value, per, page: Math.floor(firstRecord / per) + 1 }
+  return loadBiologicalAssociations(pagination.value.page)
 }
 
 function setViewMode(mode) {
@@ -861,7 +890,7 @@ function setViewMode(mode) {
   writeViewMode(mode)
   selectedGroup.value = null
   forcedSummary.value = false
-  pagination.value = { page: 1, per: props.per, total: 0 }
+  pagination.value = { page: 1, per: rawPer.value, total: 0 }
   activeCitation.value = null
   advancedMetadataError.value = ''
   failedAdvancedCitation.value = null
@@ -1345,7 +1374,7 @@ async function selectGroup(group) {
   // selection before the Raw request starts. A scalar token is stable across
   // that proxy conversion and also lets a newer click supersede an older one.
   selectedGroup.value = { ...group, ids: [...(group.ids || [])] }
-  pagination.value = { page: 1, per: props.per, total: group.count }
+  pagination.value = { page: 1, per: rawPer.value, total: group.count }
   if (selectionToken !== groupSelectionToken) return
   const refreshed = group.detailKey
     ? [...standardAsSubject.value, ...standardAsObject.value]
@@ -1353,7 +1382,7 @@ async function selectGroup(group) {
     : null
   if (refreshed) {
     selectedGroup.value = { ...group, ...refreshed, key: group.key }
-    pagination.value = { page: 1, per: props.per, total: refreshed.count }
+    pagination.value = { page: 1, per: rawPer.value, total: refreshed.count }
   }
   if (selectionToken !== groupSelectionToken) return
   return loadBiologicalAssociations(1)
@@ -1612,7 +1641,7 @@ async function loadBiologicalAssociations(page = 1) {
           relationshipIdsByName.value
         )
         if (!relationshipIds.length) {
-          pagination.value = { page: 1, per: props.per, total: 0 }
+          pagination.value = { page: 1, per: rawPer.value, total: 0 }
           rawLoadState.value = 'ready'
           return
         }

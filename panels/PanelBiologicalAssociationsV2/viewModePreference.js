@@ -34,3 +34,24 @@ export function readViewMode(browser = globalThis) {
 export function writeViewMode(mode, browser = globalThis) {
   if (VIEW_MODES.includes(mode)) writeBrowserSession(VIEW_MODE_KEY, mode, browser)
 }
+
+const RAW_PER_PAGE_KEY = 'taxonpages:biological-associations:raw-per'
+
+/** Records per page offered in Raw data, the same choice Advanced offers. */
+export const RAW_PAGE_SIZES = Object.freeze([50, 100])
+
+/**
+ * Raw data's page size the reader last chose, kept like the view itself: for
+ * the next taxon page and tab, until the browser session ends. Anything else
+ * falls back to `fallback` (the panel's `per` prop) when that is one of the
+ * offered sizes, otherwise to the first size.
+ */
+export function readRawPerPage(fallback = RAW_PAGE_SIZES[0], browser = globalThis) {
+  const per = Number(readBrowserSession(RAW_PER_PAGE_KEY, browser))
+  if (RAW_PAGE_SIZES.includes(per)) return per
+  return RAW_PAGE_SIZES.includes(fallback) ? fallback : RAW_PAGE_SIZES[0]
+}
+
+export function writeRawPerPage(per, browser = globalThis) {
+  if (RAW_PAGE_SIZES.includes(per)) writeBrowserSession(RAW_PER_PAGE_KEY, per, browser)
+}

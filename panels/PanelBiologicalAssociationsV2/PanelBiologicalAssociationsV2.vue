@@ -219,7 +219,7 @@
             <VTableHeaderCell colspan="3">Subject</VTableHeaderCell>
             <VTableHeaderCell class="border-l-2 border-r-2">Relationship</VTableHeaderCell>
             <VTableHeaderCell colspan="3">Object</VTableHeaderCell>
-            <VTableHeaderCell class="border-l-2" colspan="3">Metadata</VTableHeaderCell>
+            <VTableHeaderCell class="border-l-2" colspan="2">Metadata</VTableHeaderCell>
             <VTableHeaderCell v-if="isCuratorMode" />
           </VTableHeaderRow>
           <VTableHeaderRow>
@@ -230,8 +230,7 @@
             <VTableHeaderCell>Family</VTableHeaderCell>
             <VTableHeaderCell>Anatomical part</VTableHeaderCell>
             <VTableHeaderCell>Label</VTableHeaderCell>
-            <VTableHeaderCell class="border-l-2">Depictions</VTableHeaderCell>
-            <VTableHeaderCell>Area</VTableHeaderCell>
+            <VTableHeaderCell class="border-l-2">Area</VTableHeaderCell>
             <VTableHeaderCell>Citations</VTableHeaderCell>
             <VTableHeaderCell v-if="isCuratorMode" />
           </VTableHeaderRow>
@@ -331,30 +330,8 @@
               </div>
             </VTableBodyCell>
 
-            <!-- Depictions -->
-            <VTableBodyCell class="border-l-2">
-              <div
-                v-if="ba.images.length"
-                class="relative inline-block cursor-pointer"
-                @click="openViewer(ba)"
-              >
-                <img
-                  :src="ba.images[0].thumb"
-                  :alt="ba.images[0].figure_label"
-                  :title="ba.images[0].figure_label"
-                  class="h-12 w-12 object-cover rounded"
-                />
-                <span
-                  v-if="ba.images.length > 1"
-                  class="absolute -top-1 -right-1 bg-secondary text-secondary-content text-xs rounded-full px-1"
-                >
-                  +{{ ba.images.length - 1 }}
-                </span>
-              </div>
-            </VTableBodyCell>
-
             <!-- Area: asserted distributions, or locality from subject CO/FO -->
-            <VTableBodyCell>
+            <VTableBodyCell class="border-l-2">
               <template v-if="ba.distributions.length">
                 <div
                   v-for="dist in ba.distributions"
@@ -459,13 +436,13 @@
  * inventories provide names and missing classification.
  *
  * Expert view retains the original rank/threshold summaries and paginated
- * details, including depictions, distributions, citations and specimen modals.
+ * details, including distributions, citations and specimen modals.
  * Full association requests intentionally never extend taxonomy: the basic
  * index supplies classification without recomputing ancestry per record.
  */
 
 import { computed, defineAsyncComponent, onMounted, onBeforeUnmount, reactive, ref, watch } from 'vue'
-import { makeAPIRequest, sanitizeAndLinkifyHtml } from '@/utils'
+import { makeAPIRequest } from '@/utils'
 import { useOtuPageRequest } from '@/modules/otus/helpers/useOtuPageRequest.js'
 import {
   HIGHER_CLASSIFICATION_GROUP,
@@ -787,11 +764,6 @@ async function fetchOtuScopeMembership(otuIds, taxonNameId, isCurrent) {
     unknown.forEach(id => otuScopeMembership.set(key(id), inScope.has(id)))
   }
   return new Set(otuIds.filter(id => otuScopeMembership.get(key(id))))
-}
-
-function openViewer(ba) {
-  viewer.images = ba.images
-  viewer.index = 0
 }
 
 onMounted(() => {
@@ -1416,47 +1388,6 @@ async function fetchMetadata(url, requestId) {
   ) || []
 }
 
-async function fetchDepictions(associationIds, requestId) {
-  if (!associationIds.length) return new Map()
-
-  const depictionParams = new URLSearchParams()
-  depictionParams.append('depiction_object_type', 'BiologicalAssociation')
-  associationIds.forEach((id) => depictionParams.append('depiction_object_id[]', id))
-
-  const depictions = await fetchMetadata(`/depictions?${depictionParams.toString()}`, requestId)
-  if (!depictions.length) return new Map()
-
-  const galleryParams = new URLSearchParams()
-  depictions.forEach((d) => galleryParams.append('depiction_id[]', d.id))
-  const galleryItems = await fetchMetadata(`/depictions/gallery?${galleryParams.toString()}`, requestId)
-
-  const result = new Map()
-  const allImages = []
-  for (const item of galleryItems) {
-    const image = makeGalleryImage(item)
-    if (!result.has(image._associationId)) result.set(image._associationId, [])
-    result.get(image._associationId).push(image)
-    allImages.push(image)
-  }
-
-  if (allImages.length) {
-    try {
-      const imgParams = new URLSearchParams()
-      allImages.forEach((img) => imgParams.append('image_id[]', img.id))
-      imgParams.append('extend[]', 'source')
-      const imgDataList = await fetchMetadata(`/images?${imgParams.toString()}`, requestId)
-      const sourceByImageId = new Map(imgDataList.map((d) => [d.id, d.source]))
-      for (const image of allImages) {
-        const src = sourceByImageId.get(image.id)
-        if (src?.label) {
-          image.source = { label: sanitizeAndLinkifyHtml(src.label) }
-        }
-      }
-    } catch { /* source unavailable */ }
-  }
-  return result
-}
-
 /** Entries share one shape with the Advanced producers -- { id, short, full }.
  * `full` is what the ReferenceModal binding reads; a second key name here left
  * the Raw data modal empty. */
@@ -1509,7 +1440,7 @@ async function fetchDistributions(associationIds, requestId) {
  * a specific group's association ids (once drilled in from the summary).
  * Built as a literal query string, not an axios params object — id lists
  * need repeated `biological_association_id[]=` entries the same way every
- * other multi-id filter in this file does (see fetchDepictions etc.), which
+ * other multi-id filter in this file does (see fetchDistributions etc.), which
  * an object passed to axios `params` isn't guaranteed to serialize as.
  */
 function scopeQueryString(relationshipIds = null) {
@@ -1673,8 +1604,9 @@ async function loadBiologicalAssociations(page = 1) {
     if (requestId !== loadRequestId) return
     const associationIds = data.map((d) => d.id)
 
-    const [depictionsMap, distributionsMap, citationsMap, rawBasicMap] = await Promise.all([
-      fetchDepictions(associationIds, requestId),
+    // No depictions: Raw data has no Depictions column (removed 2026-12-05),
+    // so their three requests are not made. Advanced loads its own on demand.
+    const [distributionsMap, citationsMap, rawBasicMap] = await Promise.all([
       fetchDistributions(associationIds, requestId),
       fetchCitations(associationIds, requestId),
       fetchBasic(`/biological_associations/basic?${scope}`, params)
@@ -1745,7 +1677,7 @@ async function loadBiologicalAssociations(page = 1) {
     const associations = data.map((item) =>
       makeBiologicalAssociation(
         item,
-        depictionsMap.get(item.id)    || [],
+        [], // images: Raw data no longer shows depictions
         distributionsMap.get(item.id) || [],
         citationsMap.get(item.id)     || [],
         basicMap.get(item.id)         || null,

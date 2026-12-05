@@ -21,8 +21,9 @@ Put this directory (PanelBiologicalAssociationsV2) into the panels folder on the
 By default the panel opens in **Raw data** on every taxonomic rank (`DEFAULT_VIEW_MODE` in
 `viewModePreference.js`). The buttons at
 the upper left select, in this order, **Raw data**, **Advanced** and **Field Assistant**. Raw data
-preserves the original detailed table, family/genus summaries, citations, images
-and specimen modals.
+preserves the original detailed table, family/genus summaries, citations and
+specimen modals; it has no Depictions column (removed 2026-12-05, Advanced still
+offers one).
 
 The chosen view is remembered for the next taxon page and for a newly opened
 tab, the same way the Advanced column settings are: it is held in localStorage
@@ -460,7 +461,7 @@ In Raw data view, a flat-eligible page (per `collapseAboveRank`) loads the flat 
 
 ## Differences from the built-in panel
 
-- **Depictions** shown as thumbnails inline in the table; clicking opens the shared `../_shared/ImageLightbox.vue` with figure label, attribution, and source reference
+- **Depictions** are not shown in Raw data (column removed 2026-12-05). Advanced has an optional Depictions column; its thumbnails open the shared `../_shared/ImageLightbox.vue` with figure label and attribution
 - **Asserted distributions** shown as a list of area names per row (absent records struck through)
 - **Citations** shown as clickable short references (e.g. "Masur & Wartmann, 2025:93"); clicking opens a modal with the full formatted reference, with URLs rendered as clickable links
 - Order and Genus columns removed to reduce horizontal clutter
@@ -477,27 +478,25 @@ Advanced uses the same primary request as the built-in panel:
 intentional: it avoids the browser slowdown caused by loading the complete
 association index before rendering Advanced.
 
-In Raw data view, after loading the associations page (one call to `/biological_associations?extend[]=...`), four additional batch requests are fired in parallel:
+In Raw data view, after loading the associations page (one call to `/biological_associations?extend[]=...`), three additional batch requests are fired in parallel:
 
-1. `/depictions?depiction_object_type=BiologicalAssociation&depiction_object_id[]=...`  
-   Returns depiction records for associations on the current page.
-
-2. `/depictions/gallery?depiction_id[]=...`  
-   Returns full image data in one call: thumb/original URLs, figure label, and attribution. This is the same endpoint used by the gallery panel internally (`useGallery.js`).  
-   Followed by one batch call to `/images?image_id[]=...&extend[]=source` to fetch publication sources for all images at once.
-
-3. `/asserted_distributions?biological_association_id[]=...`  
+1. `/asserted_distributions?biological_association_id[]=...`  
    Returns asserted distribution records grouped by association ID.
 
-4. `/citations?citation_object_type=BiologicalAssociation&citation_object_id[]=...&extend[]=source`  
+2. `/citations?citation_object_type=BiologicalAssociation&citation_object_id[]=...&extend[]=source`  
    Returns citation records with the full source object embedded — no separate `/sources` call needed.
 
-The depiction, gallery, image-source, distribution and citation lists consume
+3. `/biological_associations/basic` with the same scope and page, for families and OTU ids.
+
+Raw data no longer requests depictions (`/depictions`, `/depictions/gallery`,
+`/images?extend[]=source`); those three calls went with its Depictions column.
+
+The distribution and citation lists consume
 all server pages, including server-capped page sizes. Stale loads stop paging.
 
 ## Lightbox
 
-The shared `../_shared/ImageLightbox.vue` (see `../_shared/readme.md`). A BA plate is
+Used by Advanced's Depictions column. The shared `../_shared/ImageLightbox.vue` (see `../_shared/readme.md`). A BA plate is
 not an Otu/CO/FO depiction, so `makeGalleryImage()` shapes each image with the plate
 text as top-level fields the lightbox renders as a caption block (label bold, caption
 beneath) rather than a fake `depictions` entry:

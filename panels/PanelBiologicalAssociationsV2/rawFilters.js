@@ -16,14 +16,13 @@ const participantColumns = side => [
   ['family', 'Family'], ['part', 'Anat. part'], ['label', 'Label']
 ].map(([field, label]) => ({ key: `${side}.${field}`, side, field, label }))
 
-/** The Raw data table's columns, in table order. `cellClass` repeats the
- * vertical rules of the body cells below; `metadata` names what has to be
- * loaded for every record before the column can be filtered or sorted. */
+/** The Raw data table's columns, in table order. `metadata` names what has
+ * to be loaded for every record before the column can be filtered or sorted. */
 export const RAW_COLUMNS = [
   ...participantColumns('subject'),
-  { key: 'relationship', side: 'biological', label: 'Relationship', cellClass: 'border-l-2 border-r-2' },
+  { key: 'relationship', side: 'biological', label: 'Relationship' },
   ...participantColumns('object'),
-  { key: 'area', side: 'metadata', label: 'Area', cellClass: 'border-l-2', metadata: 'distributions' },
+  { key: 'area', side: 'metadata', label: 'Area', metadata: 'distributions' },
   { key: 'citations', side: 'metadata', label: 'Citations', metadata: 'citations' }
 ]
 

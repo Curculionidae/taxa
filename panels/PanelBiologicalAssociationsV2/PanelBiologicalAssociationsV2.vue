@@ -243,13 +243,23 @@
         :per="pagination.per"
         @select="(value) => { loadBiologicalAssociations(value) }"
       />
-      <VTable v-if="biologicalAssociations.length || rawShowEmptyTable" ref="rawTableRoot">
-        <VTableHeader class="normal-case">
+      <!-- A scroll box of its own with a header that stays on top, as in
+           AdvancedAssociationsTable: filters and sort stay in reach on a long page. -->
+      <div v-if="biologicalAssociations.length || rawShowEmptyTable" class="max-h-[70vh] overflow-auto">
+      <VTable ref="rawTableRoot">
+        <VTableHeader class="raw-header normal-case">
+          <!-- Group row laid out like Advanced's: names centred, and each row as
+               tall as Advanced's, whose "Show original names" button (1.625rem)
+               sets its height. Without the min-height Raw data's row is 10 px lower.
+               No vertical rules in the header (ts, 2026-12-05); the body keeps them. -->
           <VTableHeaderRow>
-            <VTableHeaderCell colspan="3">Subject</VTableHeaderCell>
-            <VTableHeaderCell class="border-l-2 border-r-2">Relationship</VTableHeaderCell>
-            <VTableHeaderCell colspan="3">Object</VTableHeaderCell>
-            <VTableHeaderCell class="border-l-2" colspan="2">Metadata</VTableHeaderCell>
+            <VTableHeaderCell
+              v-for="group in RAW_HEADER_GROUPS"
+              :key="group.label"
+              :colspan="group.span"
+            >
+              <div class="flex min-h-[1.625rem] items-center justify-center">{{ group.label }}</div>
+            </VTableHeaderCell>
             <VTableHeaderCell v-if="isCuratorMode" />
           </VTableHeaderRow>
           <!-- Advanced's column header: a sort button (ascending, descending,
@@ -258,7 +268,6 @@
             <VTableHeaderCell
               v-for="column in RAW_COLUMNS"
               :key="column.key"
-              :class="column.cellClass"
               :aria-sort="rawSettings.sort?.key === column.key ? (rawSettings.sort.direction === 'asc' ? 'ascending' : 'descending') : 'none'"
             >
               <div class="flex flex-col items-start gap-1">
@@ -436,6 +445,7 @@
           </VTableBodyRow>
         </VTableBody>
       </VTable>
+      </div>
 
       <VPagination
         v-if="biologicalAssociations.length"
@@ -792,6 +802,13 @@ const rawLoadState = ref('idle')
 // shallowRef: these hold Maps over thousands of records; Vue only needs to
 // notice when the whole value is replaced, not track every entry.
 const rawSettings = ref(defaultRawSettings())
+// The group row above the column headers.
+const RAW_HEADER_GROUPS = [
+  { label: 'Subject', span: 3 },
+  { label: 'Relationship', span: 1 },
+  { label: 'Object', span: 3 },
+  { label: 'Metadata', span: 2 }
+]
 const rawFilterModel = shallowRef(null) // { rows, taxa, classification }
 const rawFilterMetadata = shallowRef({}) // { distributions, citations }
 // 'idle' -> 'loading' (names) -> 'names' (areas, citations) -> 'ready' | 'error'
@@ -2077,6 +2094,18 @@ async function loadBiologicalAssociations(page = 1) {
   color: var(--color-secondary);
 }
 :deep(.raw-sort) { background-color: transparent; color: inherit; border: 0; }
+/* Sticky header, as `.advanced-header`: an opaque base under VTableHeader's
+   muted/30 overlay, so rows scrolling beneath it do not show through. */
+:deep(.raw-header) {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background-color: var(--color-base-foreground);
+  background-image: linear-gradient(
+    color-mix(in oklab, var(--color-base-muted) 30%, transparent),
+    color-mix(in oklab, var(--color-base-muted) 30%, transparent)
+  );
+}
 
 /* VPagination marks the current page with `bg-primary`. In the dark theme
    `--tp-primary` is rgb(23,23,23) on a rgb(38,38,38) card -- a contrast of

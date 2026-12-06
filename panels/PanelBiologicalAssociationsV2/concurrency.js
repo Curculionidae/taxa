@@ -10,23 +10,34 @@
  *
  * Once `isCurrent()` turns false (the reader moved to another taxon or view)
  * no further call starts and the result is null, like every other loader in
- * this panel. A rejected call rejects the whole map.
+ * this panel. A rejected call rejects the whole map, and no further call
+ * starts: the calls still in flight finish, but the rest of the queue is
+ * dropped rather than sent to a server that just failed.
  */
 export async function mapWithConcurrency(items, limit, fn, isCurrent = () => true) {
   const results = new Array(items.length)
   let next = 0
   let stopped = false
+  let failed = false
   async function worker() {
-    while (next < items.length) {
+    while (next < items.length && !failed) {
       if (!isCurrent()) {
         stopped = true
         return
       }
       const index = next++
-      results[index] = await fn(items[index], index)
+      try {
+        results[index] = await fn(items[index], index)
+      } catch (error) {
+        failed = true
+        throw error
+      }
     }
   }
-  const workers = Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, worker)
+  // A missing or invalid limit means one at a time, never no worker at all
+  // (Math.min(NaN, n) is NaN, which would start none and return blanks).
+  const size = Number.isFinite(limit) && limit >= 1 ? Math.floor(limit) : 1
+  const workers = Array.from({ length: Math.max(1, Math.min(size, items.length)) }, worker)
   await Promise.all(workers)
   return stopped || !isCurrent() ? null : results
 }

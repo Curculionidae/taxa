@@ -27,14 +27,31 @@ test('mapWithConcurrency: results keep the input order, however the calls finish
 })
 
 test('mapWithConcurrency: a pool, not rounds -- a slow call does not hold back the next', async () => {
-  const started = []
+  let slowDone = false
+  const startedWhileSlowRan = []
   await mapWithConcurrency(['slow', 'a', 'b', 'c'], 2, async item => {
-    started.push(item)
+    if (item !== 'slow' && !slowDone) startedWhileSlowRan.push(item)
     await tick(item === 'slow' ? 40 : 1)
+    if (item === 'slow') slowDone = true
   })
-  // With rounds of two, 'b' would wait for 'slow'; with a pool it starts as
-  // soon as 'a' is done, and 'c' after 'b', all while 'slow' still runs.
-  assert.deepEqual(started, ['slow', 'a', 'b', 'c'])
+  // With rounds of two, 'b' and 'c' would wait for 'slow' to finish; with a
+  // pool each starts as soon as the call before it is done.
+  assert.deepEqual(startedWhileSlowRan, ['a', 'b', 'c'])
+})
+
+test('mapWithConcurrency: a missing or invalid limit runs one call at a time, never none', async () => {
+  for (const limit of [undefined, NaN, 0, -3]) {
+    let inFlight = 0
+    let peak = 0
+    const result = await mapWithConcurrency([1, 2, 3], limit, async item => {
+      peak = Math.max(peak, ++inFlight)
+      await tick(1)
+      inFlight--
+      return item * 2
+    })
+    assert.deepEqual(result, [2, 4, 6], String(limit))
+    assert.equal(peak, 1, String(limit))
+  }
 })
 
 test('mapWithConcurrency: starts nothing new once isCurrent() turns false, and returns null', async () => {
@@ -62,4 +79,17 @@ test('mapWithConcurrency: a rejected call rejects the whole map', async () => {
 
 test('mapWithConcurrency: an empty list resolves to an empty list', async () => {
   assert.deepEqual(await mapWithConcurrency([], 4, async () => 1), [])
+})
+
+test('mapWithConcurrency: starts no new call once one has rejected', async () => {
+  const started = []
+  await assert.rejects(mapWithConcurrency([1, 2, 3, 4, 5, 6], 2, async item => {
+    started.push(item)
+    await tick(1)
+    if (item === 1) throw new Error('boom')
+    return item
+  }), /boom/)
+  await tick(20)
+  // 1 and 2 were in flight when 1 failed; nothing after that may start.
+  assert.deepEqual(started, [1, 2])
 })

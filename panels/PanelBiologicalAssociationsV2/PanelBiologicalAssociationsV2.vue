@@ -220,13 +220,17 @@
 
       <!-- Notes on the column filters, only while there is something to say. -->
       <p
-        v-if="rawFilterState === 'loading' || rawFilterState === 'names' || rawFilterState === 'error' || selectedGroup?.fromStandard"
+        v-if="rawFilterState === 'loading' || rawFilterState === 'names' || rawFilterState === 'error' || rawFilterNoteGaps || selectedGroup?.fromStandard"
         class="mb-2 flex flex-wrap items-center gap-3 text-sm"
       >
         <span v-if="rawFilterState === 'loading'" role="status" class="opacity-70">Preparing the column filters…</span>
         <span v-else-if="rawFilterState === 'names'" role="status" class="opacity-70">Loading areas and citations for their filters…</span>
         <span v-else-if="rawFilterState === 'error'" role="alert">
           Some column filters could not be prepared.
+          <VButton size="xs" variant="secondary" outline @click="retryRawFilterModel">Retry</VButton>
+        </span>
+        <span v-else-if="rawFilterNoteGaps" role="alert">
+          Some specimen localities could not be loaded, so the Area and Citations filters may miss records.
           <VButton size="xs" variant="secondary" outline @click="retryRawFilterModel">Retry</VButton>
         </span>
         <span v-if="selectedGroup?.fromStandard" class="opacity-70">Column filters are paused for this Field Assistant selection.</span>
@@ -570,7 +574,7 @@ import {
   validateAssociationPage,
   STANDARD_SUMMARY_PAGE_SIZE
 } from './loadStandardAssociations.js'
-import { loadAdvancedClassification, loadAdvancedMetadata } from './loadAdvancedAssociations.js'
+import { loadAdvancedClassification, loadAdvancedMetadata, METADATA_CONCURRENCY } from './loadAdvancedAssociations.js'
 import { isSynonymPage } from '../_shared/synonymPage.js'
 import { createTaxonScope, keepRowsWithinTaxon } from './currentNameScope.js'
 import {
@@ -830,6 +834,14 @@ const rawFilterModel = shallowRef(null) // { rows, taxa, classification }
 const rawFilterMetadata = shallowRef({}) // { distributions, citations }
 // 'idle' -> 'loading' (names) -> 'names' (areas, citations) -> 'ready' | 'error'
 const rawFilterState = ref('idle')
+// Specimen batches that failed in the last filter load: the filters are usable
+// but Area and Citations may miss those specimens' records, which the reader
+// is told, with a retry (rawFilterNoteGaps).
+const rawFilterSpecimenGaps = ref(0)
+const rawFilterNoteGaps = computed(() => rawFilterState.value === 'ready' && rawFilterSpecimenGaps.value > 0)
+// What a retry need not ask for again: each metadata kind once it has loaded,
+// per taxon (cleared with the filter model).
+let rawFilterLoaded = {}
 let rawFilterToken = 0
 let rawFilterBusy = false
 let lastRawAppliedKey = ''
@@ -956,6 +968,14 @@ function reapplyRawSettings() {
  * Build the filter values for every record of the taxon, in two stages. Runs
  * in the background; a change of taxon or view stops it, and the next Raw
  * data load continues where it stopped.
+ *
+ * Every record, not the visible page: a filter or sort has to see all values,
+ * or "Area = Germany" would only search the current page. This never delays
+ * the first page (on screen first, ~16 s on Curculionoidea); it only decides
+ * when the column filters become usable: names at ~18 s, then Area and
+ * Citations at ~21 s (~48 s before 2026-12, when specimen localities came
+ * from 297 per-OTU dwc.json inventories). Timeline and concurrency
+ * measurements: readme.md, "Raw data".
  */
 async function ensureRawFilterModel() {
   if (viewMode.value !== 'expert' || rawFilterBusy || rawFilterState.value === 'ready') return
@@ -976,25 +996,44 @@ async function ensureRawFilterModel() {
     rawFilterState.value = 'names'
     const ids = rows.map(row => row.id)
     const otuById = rawFilterModel.value.taxa.otuById
+    // A kind that loaded before (this is a retry) is not asked for again.
+    const metadata = kind => rawFilterLoaded[kind]
+      ? Promise.resolve(rawFilterLoaded[kind])
+      : loadAdvancedMetadata(ids, kind, makeAPIRequest, isCurrent, advancedSourceCache, METADATA_CONCURRENCY)
+        .then(result => { if (result && isCurrent()) rawFilterLoaded[kind] = result; return result })
+    let specimenGaps = 0
     const [distributions, citations, specimens] = await Promise.all([
-      loadAdvancedMetadata(ids, 'distributions', makeAPIRequest, isCurrent, advancedSourceCache),
-      loadAdvancedMetadata(ids, 'citations', makeAPIRequest, isCurrent, advancedSourceCache),
+      metadata('distributions'),
+      metadata('citations'),
       // Both sides: the Area cell falls back to the locality of either
       // participant's specimen, the Citations cell to its collector. Exactly
-      // those specimens, from /dwc_occurrences in batches of 100 ids, rather
+      // those specimens, from /dwc_occurrences in batches of 50 ids, rather
       // than every OTU's whole dwc.json inventory (297 requests on
       // Curculionoidea, 2026-12). The names are already in otuById.
-      loadSpecimenDwc(rows, makeAPIRequest, isCurrent)
+      // Specimens of inventories the visible pages already loaded, and on a
+      // retry those the last load got, are not asked for again. A failed
+      // batch only leaves its specimens blank, counted for the note.
+      loadSpecimenDwc(rows, makeAPIRequest, isCurrent, {
+        known: new Map([...inventoryDwcBySpecimen, ...rawFilterModel.value.taxa.dwcBySpecimen]),
+        onError: error => {
+          specimenGaps++
+          reportLoadError(error, {
+            view: 'raw', phase: 'column filters: specimen localities', route: '/dwc_occurrences'
+          })
+        }
+      })
     ])
     if (!distributions || !citations || !specimens || !isCurrent()) return
     rawFilterModel.value = { ...rawFilterModel.value, taxa: { otuById, dwcBySpecimen: specimens } }
     rawFilterMetadata.value = { distributions, citations }
+    rawFilterSpecimenGaps.value = specimenGaps
     rawFilterState.value = 'ready'
     reapplyRawSettings()
   } catch (error) {
     if (isCurrent()) {
       rawFilterState.value = 'error'
       reportLoadError(error, { view: 'raw', phase: 'column filters', route: '/asserted_distributions, /citations' })
+      // (A failed /dwc_occurrences batch never lands here: see rawFilterSpecimenGaps.)
     }
   } finally {
     if (token === rawFilterToken) {
@@ -1007,6 +1046,7 @@ async function ensureRawFilterModel() {
 
 function retryRawFilterModel() {
   rawFilterState.value = rawFilterModel.value ? 'names' : 'idle'
+  rawFilterSpecimenGaps.value = 0
   return ensureRawFilterModel()
 }
 
@@ -1039,6 +1079,10 @@ function rawParticipantCopyText(row, side) {
 function copyRawSelection(event) { copyTableSelection(event, rawTableRoot.value?.$el) }
 
 const dwcPromiseCache = {} // keyed by otuId — used for OTU search locality
+// Every specimen record of the inventories loaded so far, by specimenKey: the
+// Raw data filters take these instead of asking /dwc_occurrences again
+// (loadSpecimenDwc's `known`). Same DwcOccurrence rows either way.
+const inventoryDwcBySpecimen = new Map()
 // One membership answer per taxon and OTU, for the panel's lifetime: the same
 // participants come back whenever a view reloads, and nomenclature does not
 // change while a page is open.
@@ -1056,6 +1100,12 @@ function fetchDwcForOtu(otuId, errorSet = null) {
     .get(`/otus/${otuId}/inventory/dwc.json`)
     .then((r) => {
       if (!Array.isArray(r.data)) throw new Error('Expected a DwC record list')
+      for (const record of r.data) {
+        // dwc.json also carries AssertedDistribution rows; only specimens.
+        const type = record.dwc_occurrence_object_type
+        if (type !== 'CollectionObject' && type !== 'FieldOccurrence') continue
+        inventoryDwcBySpecimen.set(specimenKey({ type, id: record.dwc_occurrence_object_id }), record)
+      }
       return r.data
     })
   }
@@ -1161,6 +1211,8 @@ onMounted(() => {
     rawFilterBusy = false
     rawFilterModel.value = null
     rawFilterMetadata.value = {}
+    rawFilterLoaded = {}
+    rawFilterSpecimenGaps.value = 0
     rawFilterState.value = 'idle'
     lastRawAppliedKey = ''
     rawSettings.value = normalizeRawSettings(readBrowserSession(rawSettingsKey()))

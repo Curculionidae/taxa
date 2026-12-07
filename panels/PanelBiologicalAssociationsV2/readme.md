@@ -219,7 +219,15 @@ For higher-rank Field Assistant pages, two directional
 All server pages are collected locally and only then published to Field Assistant.
 There is no progressive table update and no automatic visible-row enrichment.
 `/otus?otu_id[]=...` with `extend[]=taxon_name` is requested only for the unique
-OTUs needed to define the final Field Assistant groups, in bounded batches. The
+OTUs needed to define the final Field Assistant groups, in bounded batches.
+Specimens on the opposite side get their locality and family from their OTU's
+`/otus/:id/inventory/dwc.json`, `DWC_CONCURRENCY` (6) inventories at once as a
+pool. Measured 2026-12-06 on Plantae (OTU 1360916, 2882 records, 296
+inventories; cache off, 3 interleaved rounds): 2 at once 46.6 s for the
+inventories, 4 (before 2026-12) 23.6 s, 6 15.5 s, 8 11.7-23.7 s with one
+request stalling 5.5 s; the median request stayed ~0.30 s up to 6. A weevil
+page needs few: its opposite side is mostly plant OTUs, not specimens
+(Curculionoidea: one inventory). The
 complete, coordinatified Basic index remains available to Raw data where exact
 full-scope behavior is required. Raw data reads that index at the summary page
 size together with the same two directional requests the Field Assistant makes, all three in
@@ -521,15 +529,71 @@ no authorship) and reuses Advanced's filter and sort functions.
   below), Relationship, Area (asserted distributions, else the
   specimen's country: state: county), Citations (one term per publication, pages
   dropped; the collector stands in where there is no citation).
+- **Why a filter needs every record, and what that costs.** The table shows
+  one page, but a filter or sort on Area or Citations has to see the value of
+  all records of the taxon (2886 on Curculionoidea), or "Area = Germany" would
+  only search the visible page. So the panel loads those values for every
+  record in the background. Timeline on Curculionoidea (2026-12-06):
+
+  | Stage | When | Request |
+  |---|---|---|
+  | First page of rows on screen | ~16 s | (unchanged by this loader) |
+  | Names of every record, Label/Relationship/Anat. part filters usable | ~18 s | `/otus` |
+  | Area and Citations filters usable | ~21 s (~48 s before 2026-12) | 76 requests: 60 `/asserted_distributions` and `/citations` (100 ids each, plus extra pages), 16 `/dwc_occurrences` |
+
+  The last stage never delays the first page; it only decides how long the
+  Area and Citations controls stay disabled. Before 2026-12 they stayed
+  disabled ~30 s after the rows appeared, now ~5 s. Nearly all of that gain is
+  the specimen read below (297 requests down to 16); the pool and higher
+  concurrency add ~2 s. Most of the remaining wait is the record index and the
+  first page, not this stage: speed up those if the page still feels slow.
 - The values are prepared in the background once the first page is on screen,
   so they never delay it: first the names (OTUs and accepted names, mostly
   already in hand; no classification walk, as there is no Family column), then the areas and citations
   of every record (`/asserted_distributions` and `/citations` in batches of 100
-  ids, as Advanced does) and the specimen localities (`/otus/:id/inventory/dwc.json`
-  per OTU with a specimen, shared with the Field Assistant and the visible pages).
+  ids, four batches in flight per kind, as Advanced does) and the specimen
+  localities: the DwC record of exactly the specimens the index refers to
+  (`/dwc_occurrences?collection_object_query[collection_object_id][]=…`, and
+  `field_occurrence_query[field_occurrence_id][]` for field occurrences;
+  `loadSpecimenDwc()`), 50 ids a request. 50 because the server resets the
+  HTTP/2 connection for a URL of ~6.4 KB (100 ids of this long parameter), and
+  that fails every other request in flight. Until 2026-12 this read each OTU's
+  whole `/otus/:id/inventory/dwc.json`: 297 requests on Curculionoidea, where
+  the new read needs 16 (778 distinct specimens on 2026-12-06), with identical
+  values for every specimen (country, state, county, collector, name, family;
+  checked 2026-12-05). Specimens whose record a visible page already loaded
+  with its OTU's inventory are taken from there, not asked for again (11 of 778
+  on that run). A failed batch leaves only its own specimens blank (checked by
+  aborting one: 50 fewer records, filters ready as usual); the filters are then
+  usable, but a note above the table says Area and Citations may miss records,
+  with a Retry that asks only for what is missing (the areas, citations and
+  specimens already loaded are kept).
+  The batches run as a pool (`concurrency.js`), so a slow request never holds
+  back the queue. How many run at once was measured on Curculionoidea
+  (2026-12-06; 76 requests, cache off, 3 interleaved rounds per setting):
+
+  | In flight (areas & citations each / specimens) | Most at once | This stage | Median request |
+  |---|---|---|---|
+  | 1 / 1 | 4 | 8.9 s | 0.23 s |
+  | 2 / 2 (before 2026-12) | 7 | 4.9 s | 0.24 s |
+  | **4 / 3 (now)** | 11–12 | 3.0 s | 0.24 s |
+  | 8 / 6 | 22 | 2.0 s, one run 8.0 s | 0.33 s, one run 1.7 s |
+  | 16 / 12 | 44 | 1.8–3.1 s | 0.5–0.7 s |
+
+  Up to ~12 at once each request stays as fast as alone, so the server is not
+  strained; beyond that every request slows down and one run hit a 46 s
+  stall. 4 / 3 (`METADATA_CONCURRENCY`, `SPECIMEN_DWC_CONCURRENCY`) is the
+  ceiling: do not raise it for the ~1 s it would gain on a shared server.
+  Fewer requests remains the lever that matters.
+  These limits are Raw data's own. The Advanced table uses the same loader
+  (`loadAdvancedMetadata`) but keeps its 2 per kind
+  (`DEFAULT_METADATA_CONCURRENCY`): it loads up to five kinds at once (tags,
+  attributes, depictions, areas, citations), and 4 each would be 20 requests in
+  flight.
   Until a column's values are in, its controls are disabled; a saved filter or
   sort on Area or Citations waits for them rather than acting on blanks. On a
-  large taxon the Area and Citations filters therefore become available last.
+  large taxon the Area and Citations filters therefore become available last
+  (Curculionoidea, 2886 records: ~21 s after opening the page, ~48 s before).
 - The Relationship column's filter **is** the panel's relationship selection
   (session-wide, legacy and undefined relationships off by default); the
   "Relationships (x/y)" dropdown in the toolbar is now shown only with the

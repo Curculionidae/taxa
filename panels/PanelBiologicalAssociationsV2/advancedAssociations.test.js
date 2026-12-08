@@ -124,3 +124,27 @@ test('a synonym is searched by both epithets, without the genera', () => {
   const original = advancedParticipant(row, 'object', taxa, true, classification, true)
   assert.equal(original.speciesSearch, 'suffruticosum now dorycnium')
 })
+
+// ---- review 2026-12-08: Species filters saved as epithets ----
+import { ADVANCED_FILTER_VERSION, defaultAdvancedSettings, normalizeAdvancedSettings } from './advancedAssociations.js'
+
+test('Species filters saved as bare epithets are dropped, other filters stay', () => {
+  const old = { columns: ['subject.genus', 'subject.species'], per: 100,
+    filters: { 'subject.species': ['sativa'], 'object.species': ['postica'], 'subject.genus': ['Medicago'] } }
+  const settings = normalizeAdvancedSettings(old)
+  assert.deepEqual(settings.filters, { 'subject.genus': ['Medicago'] })
+  assert.equal(settings.per, 100)
+  assert.equal(settings.filterVersion, ADVANCED_FILTER_VERSION)
+})
+
+test('Species filters saved as binomials survive the next read and every later update', () => {
+  const saved = normalizeAdvancedSettings({ ...defaultAdvancedSettings(),
+    filters: { 'subject.species': ['Medicago sativa'] } })
+  assert.deepEqual(saved.filters, { 'subject.species': ['Medicago sativa'] })
+  // What the table writes to the session and reads back on the next page.
+  const reread = normalizeAdvancedSettings(JSON.parse(JSON.stringify(saved)))
+  assert.deepEqual(reread.filters, { 'subject.species': ['Medicago sativa'] })
+  // updateSettings merges a change into the current settings.
+  const updated = normalizeAdvancedSettings({ ...reread, sort: { key: 'subject.genus', direction: 'desc' } })
+  assert.deepEqual(updated.filters, { 'subject.species': ['Medicago sativa'] })
+})

@@ -79,3 +79,18 @@ import { associationTsv } from './associationExport.js'
 test('the file is tab separated, one record per line', () => {
   assert.equal(associationTsv([['a', 'b\tc'], ['line\nbreak', '']]), 'a\tb c\nline break\t\n')
 })
+
+import { tsvCell } from './associationExport.js'
+test('a cell cannot become a formula, and quotes stay inside their cell', () => {
+  assert.equal(tsvCell('=HYPERLINK("x")'), `"'=HYPERLINK(""x"")"`)
+  assert.equal(tsvCell('+49 123'), "'+49 123")
+  assert.equal(tsvCell('@home'), "'@home")
+  assert.equal(tsvCell('- leaf'), "'- leaf")
+  // Coordinates and other numbers stay numbers.
+  assert.equal(tsvCell('-33.51'), '-33.51')
+  assert.equal(tsvCell('+7'), '+7')
+  assert.equal(tsvCell('1e-3'), '1e-3')
+  assert.equal(tsvCell('"quoted" name'), '"""quoted"" name"')
+  assert.equal(tsvCell('Smith, A. (2000) Weevils.'), 'Smith, A. (2000) Weevils.')
+  assert.equal(tsvCell(null), '')
+})

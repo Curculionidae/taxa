@@ -61,6 +61,17 @@ function headerNumber(headers, names) {
   return null
 }
 
+/** The end of the issue validateAssociationPage reports for rows the server
+ * repeated within a page. Harmless: `otu_query[coordinatify]` returns an
+ * association once per OTU it reaches, and the copies are dropped. Callers
+ * that only care about a complete list (the download) skip it. */
+export const REPEATED_RECORDS_ISSUE = 'repeated record(s) were removed from a page.'
+
+/** True for an issue that costs no records (REPEATED_RECORDS_ISSUE). */
+export function isHarmlessIndexIssue(issue) {
+  return String(issue).endsWith(REPEATED_RECORDS_ISSUE)
+}
+
 /**
  * Validate one paginated TaxonWorks response before it enters a collection.
  * The endpoint is allowed to omit pagination headers for legacy list shapes,
@@ -103,7 +114,7 @@ export function validateAssociationPage(response, page = null, rowKey = row => r
     data.push(row)
   }
   if (data.length !== raw.length) {
-    issues.push(`${raw.length - data.length} repeated record(s) were removed from a page.`)
+    issues.push(`${raw.length - data.length} ${REPEATED_RECORDS_ISSUE}`)
   }
 
   // A header that contradicts the payload or the other headers is dropped and
@@ -374,9 +385,9 @@ export async function fetchRowsInBatches(ids, makeRequest, isCurrent = () => tru
  * Map<scientificName, Set<family>> over DwC records that carry both. FO DwC
  * records can omit family even when records of the very same scientific name
  * contain it; withFamilyByName fills it from here. Shared by the Field
- * Assistant (loadStandardTaxa, over one OTU's inventory) and the Raw data
- * filters (loadSpecimenDwc, over the index's specimens plus every loaded
- * inventory), so both read a specimen's family the same way.
+ * Assistant (loadStandardTaxa, over one OTU's inventory) and the download
+ * (loadSpecimenDwc, over the index's specimens plus every record already
+ * loaded), so both read a specimen's family the same way.
  */
 export function familiesByName(records) {
   const byName = new Map()
@@ -423,24 +434,41 @@ export const SPECIMEN_DWC_BATCH_SIZE = 50
  * took ~20-30 s (2026-12). The records are the same DwcOccurrence rows the
  * inventory returns. A missing family is filled the way the Field Assistant
  * does it (withFamilyByName), from the records of the same name among these
- * specimens and every loaded inventory: Raw data has no Family column, but
- * the family decides whether a one-word name is a family or a genus in the
- * Label (advancedParticipant).
+ * specimens and every known record: the family decides whether a one-word
+ * name is a family or a genus (advancedParticipant).
  *
- * `known` (Map<specimenKey, record>): records already in hand, from the
- * per-OTU inventories the visible pages load; those specimens are not asked
- * for again. Only this direction is shared: the Field Assistant needs each
- * OTU's whole inventory (family fallback by name), which these batches cannot
- * stand in for, so a later Field Assistant visit loads its inventories itself.
- * Before 2026-12 a Raw data visit downloaded all of them as a side effect (297
- * on Curculionoidea), a cost every Raw data reader paid; dropped deliberately.
+ * Used by the panel's download button (2026-12-08). It was written for Raw
+ * data's column filters (PR #1), which the revert to 53adbce removed.
+ *
+ * `known` (Map<specimenKey, record>): records already in hand -- the Field
+ * Assistant's and Advanced's, or an earlier partial download; those specimens
+ * are not asked for again. Only this direction is shared: the Field Assistant
+ * needs each OTU's whole inventory (family fallback by name), which these
+ * batches cannot stand in for.
+ *
+ * Every record a response returns has to be one of the specimens asked for
+ * (type and id). A server that ignored the id filter would otherwise page
+ * through every DwC record of the project and hand them out as these
+ * specimens'; the check stops at the first foreign record and fails the batch.
  *
  * A failed batch does not fail the load: its specimens stay without a record
- * (their Area and Citations cells fall back to blank, as when a specimen has
- * no locality) and `onError(error)` is told. The per-OTU inventories this
- * replaced failed the same way, one OTU at a time. Returns null only once the
- * view is no longer current.
+ * and `onError(error)` is told (the download then reports the gap and keeps
+ * the records that did arrive for its next try). Returns null only once the
+ * caller is no longer current.
  */
+/** Throws when a /dwc_occurrences page holds a record that is not one of the
+ * `ids` of `type` it was asked for (see loadSpecimenDwc). */
+export function assertRequestedSpecimens(records, type, ids) {
+  if (!Array.isArray(records)) return
+  const wanted = new Set(ids.map(String))
+  const foreign = records.find(record => record?.dwc_occurrence_object_type !== type
+    || !wanted.has(String(record?.dwc_occurrence_object_id)))
+  if (foreign) {
+    throw new Error(`/dwc_occurrences returned a record that was not asked for (${
+      foreign?.dwc_occurrence_object_type} ${foreign?.dwc_occurrence_object_id})`)
+  }
+}
+
 export async function loadSpecimenDwc(rows, api, isCurrent = () => true, { known = new Map(), onError = () => {} } = {}) {
   const dwcBySpecimen = new Map()
   const idsByType = { CollectionObject: new Set(), FieldOccurrence: new Set() }
@@ -469,10 +497,12 @@ export async function loadSpecimenDwc(rows, api, isCurrent = () => true, { known
   }
   const results = await mapWithConcurrency(batches, SPECIMEN_DWC_CONCURRENCY, async ({ type, ids }) => {
     try {
-      const records = await fetchRowsInBatches(ids, (batch, page, per) => {
+      const records = await fetchRowsInBatches(ids, async (batch, page, per) => {
         const query = new URLSearchParams()
         batch.forEach(id => query.append(param[type], id))
-        return api.get('/dwc_occurrences?' + query, { params: { page, per } })
+        const response = await api.get('/dwc_occurrences?' + query, { params: { page, per } })
+        assertRequestedSpecimens(response?.data, type, batch)
+        return response
       }, isCurrent, row => row.id, 1, SPECIMEN_DWC_BATCH_SIZE)
       return records ?? []
     } catch (error) {

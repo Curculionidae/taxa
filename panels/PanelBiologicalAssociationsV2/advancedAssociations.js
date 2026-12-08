@@ -25,9 +25,16 @@ export const DEFAULT_COLUMNS = ADVANCED_COLUMNS.filter(column => !column.optiona
  * no TaxonName at all, where nothing else records a rank. */
 const FAMILY_ENDING = /(?:aceae|idae)$/
 
+/** Version of the saved filter values. 2 (2026-12-08): the Species filters
+ * hold binomials ("Medicago sativa"); before, they held the bare epithet
+ * ("sativa"), which matches no row now and would empty the table. */
+export const ADVANCED_FILTER_VERSION = 2
+const SPECIES_FILTER_KEYS = ['subject.species', 'object.species']
+
 export function defaultAdvancedSettings() {
   return { columns: [...DEFAULT_COLUMNS], filters: {}, sort: null,
-    original: { subject: false, object: false }, showAuthorship: false, per: 50 }
+    original: { subject: false, object: false }, showAuthorship: false, per: 50,
+    filterVersion: ADVANCED_FILTER_VERSION }
 }
 
 export function normalizeAdvancedSettings(value) {
@@ -43,13 +50,17 @@ export function normalizeAdvancedSettings(value) {
   // The citation filter selects publications. A selection saved while it still
   // offered single pages keeps selecting the same publications.
   if (filters.citations) filters.citations = [...new Set(filters.citations.map(citationWithoutPages))]
+  // Species filters saved as epithets (before ADVANCED_FILTER_VERSION 2) are
+  // dropped; every other setting is kept.
+  if (value.filterVersion !== ADVANCED_FILTER_VERSION) SPECIES_FILTER_KEYS.forEach(key => delete filters[key])
   return {
     columns: columns.length ? [...new Set(columns)] : defaults.columns,
     filters,
     sort: keys.has(value.sort?.key) && ['asc', 'desc'].includes(value.sort?.direction) ? value.sort : defaults.sort,
     original: { subject: value.original?.subject === true, object: value.original?.object === true },
     showAuthorship: value.showAuthorship === true,
-    per: [50, 100].includes(Number(value.per)) ? Number(value.per) : 50
+    per: [50, 100].includes(Number(value.per)) ? Number(value.per) : 50,
+    filterVersion: ADVANCED_FILTER_VERSION
   }
 }
 

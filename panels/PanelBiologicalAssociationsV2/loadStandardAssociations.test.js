@@ -181,3 +181,43 @@ test('loadSpecimenDwc: two families for one name leave the family blank', async 
   const dwc = await loadSpecimenDwc(rows, api)
   assert.equal(dwc.get('FieldOccurrence:3').family ?? null, null)
 })
+
+// ---- review 2026-12-08 ----
+import { isHarmlessIndexIssue, validateAssociationPage } from './loadStandardAssociations.js'
+
+test('repeated rows are the one harmless index issue', () => {
+  const { issues } = validateAssociationPage({ data: [{ id: 1 }, { id: 1 }, { id: 2 }], headers: {} }, 1)
+  assert.equal(issues.length, 1)
+  assert.ok(isHarmlessIndexIssue(issues[0]))
+  assert.equal(isHarmlessIndexIssue('Only the first 10000 records were read; filters and sorting cover those.'), false)
+  assert.equal(isHarmlessIndexIssue('The server repeated a page; the list may be incomplete.'), false)
+})
+
+test('loadSpecimenDwc: a server that ignores the id filter fails the batch instead of filling in strangers', async () => {
+  const errors = []
+  const api = {
+    // Answers every request with the same unrelated records, as an endpoint
+    // that dropped the subquery would.
+    get: async () => ({
+      data: [{ id: 99, dwc_occurrence_object_type: 'CollectionObject', dwc_occurrence_object_id: 4242, country: 'Peru' }],
+      headers: { 'pagination-total': '1', 'pagination-total-pages': '1', 'pagination-page': '1' }
+    })
+  }
+  const rows = [indexRow(1, { id: 1, type: 'CollectionObject', label: 'CollectionObject 1' })]
+  const dwc = await loadSpecimenDwc(rows, api, () => true, { onError: error => errors.push(error) })
+  assert.equal(dwc.size, 0)
+  assert.equal(errors.length, 1)
+  assert.match(errors[0].message, /not asked for/)
+})
+
+test('loadSpecimenDwc: a record of the other specimen type with the same id is foreign too', async () => {
+  const errors = []
+  const { api } = dwcApi([])
+  api.get = async () => ({
+    data: [{ id: 5, dwc_occurrence_object_type: 'FieldOccurrence', dwc_occurrence_object_id: 1 }], headers: {}
+  })
+  const rows = [indexRow(1, { id: 1, type: 'CollectionObject', label: '' })]
+  const dwc = await loadSpecimenDwc(rows, api, () => true, { onError: error => errors.push(error) })
+  assert.equal(dwc.size, 0)
+  assert.equal(errors.length, 1)
+})

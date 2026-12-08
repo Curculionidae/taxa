@@ -40,11 +40,12 @@ function citationEntry(row, sources) {
 }
 
 /**
- * Metadata batches in flight per kind, for Raw data's column filters only:
- * they load distributions and citations side by side with
- * SPECIMEN_DWC_CONCURRENCY specimen batches, so 4 + 4 + 3 = ~11 requests run
- * at once. Raw data passes this explicitly; every other caller gets
- * loadAdvancedMetadata's default of 2.
+ * Metadata batches in flight per kind, measured for Raw data's column filters
+ * (PR #1): they loaded distributions and citations side by side with
+ * SPECIMEN_DWC_CONCURRENCY specimen batches, so 4 + 4 + 3 = ~11 requests ran
+ * at once. The panel no longer uses it -- the revert to 53adbce (2026-12-08)
+ * removed those filters, and the download stays at the default of 2 -- but
+ * the measurement below is the ceiling for any caller that loads alone.
  *
  * Measured on Curculionoidea (2026-12-06, table in readme.md "Raw data"): at
  * ~11 in flight each request is as fast as alone (median 0.24 s) and the 76

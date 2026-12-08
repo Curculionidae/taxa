@@ -90,8 +90,22 @@ export function associationExportCells(rows, taxa, metadata = {}, classification
   return [associationExportHeader(), ...body].map(cells => cells.map(value => String(value ?? '')))
 }
 
-/** Tab-separated text, one line per row. Tabs and line breaks inside a cell
- * become spaces, so every record stays on one line in a spreadsheet. */
+const PLAIN_NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i
+
+/** One cell as a spreadsheet reads it safely:
+ * - tabs and line breaks become spaces, so every record stays on one line;
+ * - text starting with = + - @ gets a leading ' -- Excel and LibreOffice would
+ *   otherwise run it as a formula. Numbers such as -33.5 stay numbers;
+ * - a cell holding " is put in quotes with each " doubled, so a quote at the
+ *   start of a cell cannot swallow the tabs after it. R's read.delim() and
+ *   readr::read_tsv() read such a cell back as the one value it was. */
+export function tsvCell(value) {
+  let text = String(value ?? '').replace(/[\t\r\n]+/g, ' ').trim()
+  if (/^[=+\-@]/.test(text) && !PLAIN_NUMBER.test(text)) text = `'${text}`
+  return text.includes('"') ? `"${text.replace(/"/g, '""')}"` : text
+}
+
+/** Tab-separated text, one line per row (cells as tsvCell writes them). */
 export function associationTsv(cells) {
-  return cells.map(row => row.map(value => String(value ?? '').replace(/[\t\r\n]+/g, ' ').trim()).join('\t')).join('\n') + '\n'
+  return cells.map(row => row.map(tsvCell).join('\t')).join('\n') + '\n'
 }

@@ -3,8 +3,26 @@
     <ClientOnly>
       <VSpinner v-if="isLoading" />
     </ClientOnly>
-    <VCardHeader>
-      Biological associations ({{ headerCount }})
+    <VCardHeader class="flex items-center justify-between gap-2">
+      <span>Biological associations ({{ headerCount }})</span>
+      <!-- Download of everything the panel knows about every association of
+           this taxon, whatever view is open (ts, 2026-12-08). Loads on click
+           only, so it adds nothing to the panel's own loading. TaxonPages' own
+           `downloadFile` (@/utils) and the look of its download buttons
+           (DwC filter: IconDownload, IconSpinner while busy). -->
+      <VButton
+        class="-my-1 flex items-center"
+        size="sm"
+        data-testid="biological-associations-download"
+        :title="downloadTitle"
+        :aria-label="downloadTitle"
+        :aria-busy="panelDownloading"
+        :disabled="panelDownloading"
+        @click="downloadAllAssociations"
+      >
+        <IconSpinner v-if="panelDownloading" class="w-4 h-4" />
+        <IconDownload v-else class="w-4 h-4" />
+      </VButton>
     </VCardHeader>
     <VCardContent
       class="min-h-[6rem] overflow-x-auto"
@@ -66,6 +84,7 @@
       </div>
 
       <AdvancedAssociationsTable
+        ref="advancedTable"
         v-if="advancedReady"
         v-show="viewMode === 'advanced'"
         :active="viewMode === 'advanced'"
@@ -242,10 +261,12 @@
           </VTableHeaderRow>
           <VTableHeaderRow>
             <VTableHeaderCell>Family</VTableHeaderCell>
-            <VTableHeaderCell>Label</VTableHeaderCell>
+            <!-- data-copy-extra: a copied selection gets a "Record type" column
+                 after each Label (tableClipboard.js, ts 2026-12-08). -->
+            <VTableHeaderCell data-copy-extra="Record type">Label</VTableHeaderCell>
             <VTableHeaderCell class="border-l-2 border-r-2">Relationship</VTableHeaderCell>
             <VTableHeaderCell>Family</VTableHeaderCell>
-            <VTableHeaderCell>Label</VTableHeaderCell>
+            <VTableHeaderCell data-copy-extra="Record type">Label</VTableHeaderCell>
             <VTableHeaderCell class="border-l-2">Depictions</VTableHeaderCell>
             <VTableHeaderCell>Area</VTableHeaderCell>
             <VTableHeaderCell>Citations</VTableHeaderCell>
@@ -261,10 +282,11 @@
 
             <!-- Subject label -->
             <VTableBodyCell>
-              <div class="flex flex-col gap-0.5" :data-copy-text="rawParticipantCopyText(ba, 'subject')">
+              <div class="flex flex-col gap-0.5" :data-copy-extra="ba.subjectSpecimenType || ''">
                 <div
                   v-if="ba.subjectSpecimenType"
                   class="flex items-center gap-1"
+                  data-copy-ignore
                 >
                   <span class="text-xs opacity-50">{{ ba.subjectSpecimenType === 'CollectionObject' ? 'Collection Object' : 'Field Occurrence' }}</span>
                   <button
@@ -286,7 +308,7 @@
                        an older one. `px-1` and not a space: Vue's whitespace
                        condensing drops text nodes between elements. -->
                   <template v-if="ba.subjectAcceptedNameHtml">
-                    <em class="px-1">now</em>
+                    <em class="px-1" data-copy-text=" now ">now</em>
                     <RouterLink
                       v-if="ba.subjectAcceptedOtuId && ba.subjectFamily"
                       :to="{ name: 'otus-id', params: { id: ba.subjectAcceptedOtuId } }"
@@ -305,10 +327,11 @@
 
             <!-- Object label -->
             <VTableBodyCell>
-              <div class="flex flex-col gap-0.5" :data-copy-text="rawParticipantCopyText(ba, 'object')">
+              <div class="flex flex-col gap-0.5" :data-copy-extra="ba.objectSpecimenType || ''">
                 <div
                   v-if="ba.objectSpecimenType"
                   class="flex items-center gap-1"
+                  data-copy-ignore
                 >
                   <span class="text-xs opacity-50">{{ ba.objectSpecimenType === 'CollectionObject' ? 'Collection Object' : 'Field Occurrence' }}</span>
                   <button
@@ -330,7 +353,7 @@
                        an older one. `px-1` and not a space: Vue's whitespace
                        condensing drops text nodes between elements. -->
                   <template v-if="ba.objectAcceptedNameHtml">
-                    <em class="px-1">now</em>
+                    <em class="px-1" data-copy-text=" now ">now</em>
                     <RouterLink
                       v-if="ba.objectAcceptedOtuId && ba.objectFamily"
                       :to="{ name: 'otus-id', params: { id: ba.objectAcceptedOtuId } }"
@@ -477,7 +500,7 @@
  */
 
 import { computed, defineAsyncComponent, onMounted, onBeforeUnmount, reactive, ref, watch } from 'vue'
-import { makeAPIRequest, sanitizeAndLinkifyHtml } from '@/utils'
+import { downloadFile, makeAPIRequest, sanitizeAndLinkifyHtml } from '@/utils'
 import { useOtuPageRequest } from '@/modules/otus/helpers/useOtuPageRequest.js'
 import {
   HIGHER_CLASSIFICATION_GROUP,
@@ -506,6 +529,7 @@ import {
   loadDirectionalStandardSummary,
   loadOtuScopeMembership,
   loadOtusByIds,
+  loadSpecimenDwc,
   loadStandardTaxa,
   loadSummaryIndexes,
   participantOtuId,
@@ -515,7 +539,9 @@ import {
   validateAssociationPage,
   STANDARD_SUMMARY_PAGE_SIZE
 } from './loadStandardAssociations.js'
-import { loadAdvancedClassification } from './loadAdvancedAssociations.js'
+import { loadAdvancedClassification, loadAdvancedMetadata } from './loadAdvancedAssociations.js'
+import { mapWithConcurrency } from './concurrency.js'
+import { associationExportCells, associationTsv, EXPORT_METADATA_KINDS } from './associationExport.js'
 import { isSynonymPage } from '../_shared/synonymPage.js'
 import {
   indexRelationshipIds,
@@ -535,7 +561,6 @@ import { resolveOtuLinks } from '../_shared/otuLink.js'
 import { stripHtml, shortCitation } from '../_shared/citationText.js'
 import {
   makeBiologicalAssociation,
-  plainText,
   resolveSpecimenRef,
   specimenKey
 } from './makeBiologicalAssociation.js'
@@ -735,6 +760,105 @@ const headerCount = computed(() => {
 
 const biologicalAssociations = ref([])
 const isLoading = ref(false)
+const advancedTable = ref(null)
+
+// ---- Download button (ts, 2026-12-08) ----
+// One TSV row per association with everything the panel knows (columns in
+// associationExport.js), independent of the view. Nothing loads until the
+// button is pressed. What Advanced already holds (index rows, names,
+// classification, annotations) is reused; the rest is fetched the way
+// Advanced fetches it, plus the specimens' DwC records (locality, collector,
+// date) from /dwc_occurrences. A second press on the same taxon reuses it all.
+const panelDownloading = ref(false)
+const downloadError = ref('')
+let downloadRequestId = 0
+let downloadData = null // { key, index, metadata, dwc } for the current taxon
+const downloadTitle = computed(() => panelDownloading.value ? 'Preparing download…'
+  : downloadError.value ? `${downloadError.value} Click to try again.`
+  : 'Download all biological associations of this taxon (TSV)')
+
+/** The index rows with names and classification: Advanced's when it has
+ * loaded this taxon, otherwise loaded here the same way, without touching the
+ * Advanced view's own state. */
+async function loadDownloadIndex(isCurrent) {
+  if (advancedReady.value && advancedRows.value.length) {
+    return { rows: advancedRows.value, otuById: advancedTaxa.value.otuById, classification: advancedClassification.value }
+  }
+  let incomplete = ''
+  const data = await fetchAllAssociationPages(
+    (page, per) => makeAPIRequest.get('/biological_associations/basic', {
+      params: { ...advancedScopeParams(), per, page, extend: legacyBasicExtend }
+    }),
+    isCurrent, row => row.id, STANDARD_SUMMARY_PAGE_SIZE, issue => { incomplete ||= issue }, ADVANCED_MAX_ROWS)
+  if (!data || !isCurrent()) return null
+  if (incomplete) throw new Error(incomplete)
+  const otuIds = [...new Set(data.flatMap(row =>
+    ['subject', 'object'].map(side => participantOtuId(row, side))).filter(Boolean).map(String))]
+  const otuById = new Map()
+  if (!otuIds.length) return { rows: data, otuById, classification: new Map() }
+  const otus = await loadOtusByIds(otuIds, makeAPIRequest, isCurrent, 3)
+  if (!otus || !isCurrent()) return null
+  for (const otu of otus) otuById.set(String(otu.id), otu)
+  if (!await resolveAcceptedNames(otuById, otuIds, makeAPIRequest, isCurrent) || !isCurrent()) return null
+  const classification = await loadAdvancedClassificationFor(data, otuById, isCurrent)
+  if (!classification || !isCurrent()) return null
+  return { rows: fillAssociationFamilies(data, otuById, new Map(), data), otuById, classification }
+}
+
+async function downloadAllAssociations() {
+  if (panelDownloading.value) return
+  const key = `${props.taxonId}:${props.otuId}`
+  const requestId = ++downloadRequestId
+  const isCurrent = () => requestId === downloadRequestId && key === `${props.taxonId}:${props.otuId}`
+  panelDownloading.value = true
+  downloadError.value = ''
+  try {
+    const index = (downloadData?.key === key && downloadData.index) || await loadDownloadIndex(isCurrent)
+    if (!index || !isCurrent()) return
+    if (downloadData?.key !== key || downloadData.index !== index) {
+      downloadData = { key, index, metadata: {}, dwc: null }
+    }
+    // Annotations Advanced loaded for these same rows count as loaded.
+    const fromAdvanced = index.rows === advancedRows.value ? advancedTable.value?.metadata || {} : {}
+    const metadata = { ...fromAdvanced, ...downloadData.metadata }
+    const ids = index.rows.map(row => row.id)
+    const missing = EXPORT_METADATA_KINDS.filter(kind => !metadata[kind])
+    // Two kinds at a time with two requests each, beside three specimen
+    // batches: about seven requests in flight, below the limits measured in
+    // readme.md ("Request pool and concurrency limits").
+    let specimenError = null
+    const specimens = downloadData.dwc ? Promise.resolve(downloadData.dwc)
+      : loadSpecimenDwc(index.rows, makeAPIRequest, isCurrent, {
+          known: new Map([...standardTaxa.value.dwcBySpecimen, ...advancedTaxa.value.dwcBySpecimen]),
+          onError: error => { specimenError ||= error }
+        })
+    const loaded = await mapWithConcurrency(missing, 2, async kind => {
+      const result = await loadAdvancedMetadata(ids, kind, makeAPIRequest, isCurrent, advancedSourceCache)
+      if (result) metadata[kind] = result
+      return kind
+    }, isCurrent)
+    const dwcBySpecimen = await specimens
+    if (!loaded || !dwcBySpecimen || !isCurrent()) return
+    if (specimenError) throw specimenError
+    if (missing.some(kind => !metadata[kind])) throw new Error('Some annotations could not be loaded.')
+    downloadData.metadata = metadata
+    downloadData.dwc = dwcBySpecimen
+    const cells = associationExportCells(index.rows, { otuById: index.otuById, dwcBySpecimen }, metadata, index.classification)
+    const name = [props.taxon?.cached || props.taxon?.name || props.otu?.name || `otu ${props.otuId}`,
+      new Date().toISOString().slice(0, 10)].join(' ').replace(/[^\p{L}\p{N}-]+/gu, '_').replace(/^_+|_+$/g, '')
+    // The byte order mark (\uFEFF) makes Excel read the file as UTF-8, so
+    // authors such as Schönherr keep their umlaut.
+    downloadFile('\uFEFF' + associationTsv(cells), `biological_associations_${name}.tsv`,
+      'text/tab-separated-values;charset=utf-8')
+  } catch (error) {
+    if (isCurrent()) {
+      downloadError.value = 'The download could not be prepared.'
+      reportLoadError(error, { view: 'download', phase: 'download', route: '' })
+    }
+  } finally {
+    if (requestId === downloadRequestId) panelDownloading.value = false
+  }
+}
 // Raw data's records per page: the `per` prop until the reader picks 50 or
 // 100 (restored on mount, like the view). Every pagination reset uses it.
 const rawPer = ref(props.per)
@@ -752,11 +876,9 @@ const dwcTableRef = ref(null)
 const rawTableRoot = ref(null)
 const rawLoadState = ref('idle')
 
-function rawParticipantCopyText(row, side) {
-  if (!row[side + 'SpecimenType']) return undefined
-  return plainText((row[side + 'LabelPrefix'] || '') + row[side + 'SpeciesHtml'])
-    + ` (${row[side + 'SpecimenType']})`
-}
+// A Label cell copies as its name ("now" spaced out, the record-type line and
+// ⓘ left out), followed by its record type in a column of its own, empty
+// without a specimen (data-copy-extra, tableClipboard.js; ts 2026-12-08).
 function copyRawSelection(event) { copyTableSelection(event, rawTableRoot.value?.$el) }
 
 const dwcPromiseCache = {} // keyed by otuId — used for OTU search locality
@@ -828,6 +950,10 @@ onMounted(() => {
   restoreViewMode()
   watch(() => [props.taxonId, props.otuId], () => {
     ++loadRequestId
+    ++downloadRequestId
+    panelDownloading.value = false
+    downloadError.value = ''
+    downloadData = null
     summaryLoaded.value = false
     hasExcludedAssociations.value = false
     standardReady.value = false
@@ -1161,6 +1287,19 @@ async function loadAdvancedView() {
  * Nothing is published until names and families are complete: the table
  * appears finished rather than rewriting its own cells while being read.
  */
+/** The records Advanced reads, and the download with it: this OTU on a species
+ * page, otherwise the taxon and its descendants. */
+function advancedScopeParams() {
+  const expand = coordinatify.value ? { 'otu_query[coordinatify]': true } : {}
+  return isSpeciesRankPage.value
+    ? { ...expand, 'otu_query[otu_id][]': props.otuId }
+    : {
+        ...expand,
+        'otu_query[taxon_name_id][]': props.taxonId,
+        'otu_query[descendants]': true
+      }
+}
+
 async function loadAdvancedRows() {
   if (viewMode.value !== 'advanced') return
   const requestId = ++loadRequestId
@@ -1179,14 +1318,7 @@ async function loadAdvancedRows() {
   // rows on a real change.
   loadError.value = ''
   try {
-    const expand = coordinatify.value ? { 'otu_query[coordinatify]': true } : {}
-    const scope = isSpeciesRankPage.value
-      ? { ...expand, 'otu_query[otu_id][]': props.otuId }
-      : {
-          ...expand,
-          'otu_query[taxon_name_id][]': props.taxonId,
-          'otu_query[descendants]': true
-        }
+    const scope = advancedScopeParams()
     const data = await fetchAllAssociationPages(
       (page, per) => {
         const request = () => makeAPIRequest.get('/biological_associations/basic', {

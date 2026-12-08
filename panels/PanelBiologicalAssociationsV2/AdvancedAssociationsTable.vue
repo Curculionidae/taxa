@@ -52,7 +52,8 @@
           <VTableHeaderRow>
             <VTableHeaderCell v-for="column in columns" :key="column.key"
               :aria-sort="settings.sort?.key === column.key ? (settings.sort.direction === 'asc' ? 'ascending' : 'descending') : 'none'"
-              :class="{ 'border-l-2': column.separator }">
+              :class="{ 'border-l-2': column.separator }"
+              :data-copy-extra="column.field === 'species' ? 'Record type' : undefined">
               <div class="flex flex-col items-start gap-1">
                 <VButton size="xs" variant="secondary" ghost
                   :data-active="settings.sort?.key === column.key" class="advanced-sort text-left"
@@ -75,7 +76,8 @@
             <VTableBodyCell v-for="column in columns" :key="column.key" class="align-middle"
               :class="{ 'border-l-2': column.separator }">
               <template v-if="['family', 'genus', 'species'].includes(column.field)">
-                <span :data-copy-text="nameCopyText(row, column)">
+                <span :data-copy-text="nameCopyText(row, column)"
+                  :data-copy-extra="column.field === 'species' ? row[column.side].specimen?.type || '' : undefined">
                   <template v-for="(name, index) in row[column.side][`${column.field}Names`]" :key="index">
                       <span v-if="index"> now </span>
                       <RouterLink v-if="name.otuId" class="hover:underline" :class="{ italic: column.field !== 'family' }"
@@ -292,10 +294,10 @@ function optionsFor(key) {
   const search = searchTexts.value.get(key)
   return [...values].sort(alphabetical).map(value => ({ value, label: value || '(Blank)', search: search?.get(value) }))
 }
+// The Species cell copies as its name only (without the ⓘ button); the record
+// type follows in a column of its own (data-copy-extra, tableClipboard.js).
 function nameCopyText(row, column) {
-  const participant = row[column.side]
-  const value = participant[column.field]
-  return column.field === 'species' ? value + (participant.specimen ? ` (${participant.specimen.type})` : '') : undefined
+  return column.field === 'species' ? row[column.side].species : undefined
 }
 
 async function ensureMetadata(generation = metadataGeneration) {
@@ -381,6 +383,9 @@ watch(() => props.rows, () => {
 watch([needed, () => props.active], () => ensureMetadata(), { immediate: true })
 watch([visibleRows, () => props.active, () => settings.value.columns.includes('depictions')], ensureImages)
 watch(filteredRows, rows => emit('count', rows.length), { immediate: true })
+// The panel's download button reuses the annotations already loaded here
+// (citations, areas, depictions, tags, data attributes), keyed by kind.
+defineExpose({ metadata })
 onMounted(() => { document.addEventListener('copy', copySelection) })
 onBeforeUnmount(() => { disposed = true; ++imageRequest; document.removeEventListener('copy', copySelection) })
 </script>

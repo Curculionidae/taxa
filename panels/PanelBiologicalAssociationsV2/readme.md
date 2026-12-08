@@ -393,10 +393,16 @@ sorting** once.
   changes, so they retain their own settings. Unknown groups are isolated to
   their taxon page. The existing browser-session cookie validates these settings;
   without it the defaults apply. Browser session restoration may restore cookies.
-- Copying specimen cells writes the name followed by **(FieldOccurrence)** or
-  **(CollectionObject)**, omitting the info button. Header sort/filter controls
-  are omitted from copied tables. The shared copy handler supplies both TSV and
-  escaped HTML for spreadsheet paste; Raw data uses the same specimen suffix.
+- Copying a selection adds a **Record type** column right after every Species
+  cell (Advanced) and every Label cell (Raw data), and after their headers. It
+  holds **CollectionObject** or **FieldOccurrence**, and stays empty but present
+  for a record without a specimen, so the columns line up in a spreadsheet; the
+  name itself is copied without a suffix and without the info button (ts,
+  2026-12-08; before, the type was appended to the name as "(CollectionObject)").
+  The cell marks it with `data-copy-extra`, which `tableClipboard.js` turns into
+  one more cell. A Raw Label copies as it reads, "now" and the accepted name
+  included. Header sort/filter controls are omitted from copied tables. The
+  shared copy handler supplies both TSV and escaped HTML for spreadsheet paste.
 
 Advanced is loaded as a separate asynchronous component. It reads the whole
 taxon from `/biological_associations/basic` — the same cheap, precomputed index
@@ -473,6 +479,50 @@ round trip that made a click take a second to become visible.
 there is nothing to cover: the first build of the view. A retry from the warning
 line reloads with rows already on screen and leaves the card uncovered,
 announcing itself through `advancedLoadState` and the inline loading line.
+
+## Download (all data, any view)
+
+ts, 2026-12-08. A button with the download icon sits on the right of the panel
+heading "Biological associations (N)". It saves every biological association
+of the taxon as one tab-separated file, `biological_associations_<taxon>_<date>.tsv`
+(UTF-8 with byte order mark, so Excel keeps umlauts), whichever view is open
+and regardless of Advanced's filters or the relationship dropdown. The scope
+is Advanced's (`advancedScopeParams()`: this OTU on a species page, otherwise
+the taxon with its descendants, coordinatified), capped like Advanced at
+`ADVANCED_MAX_ROWS`.
+
+Nothing loads until the button is pressed, so the panel's own loading is
+unchanged. On a press the panel reuses what it already holds and loads the
+rest; the spinner replaces the icon meanwhile, and an error turns the button's
+tooltip into "The download could not be prepared. Click to try again.":
+
+1. Index rows, names and classification: Advanced's if it has loaded this
+   taxon, otherwise the same requests Advanced makes (`/biological_associations/basic`,
+   `/otus`, the parent-chain walk), kept apart from Advanced's own state.
+2. Annotations: `loadAdvancedMetadata` for citations, asserted distributions,
+   depictions, tags and data attributes, two kinds at a time; kinds the
+   Advanced table already loaded for the same rows are taken from it
+   (`defineExpose({ metadata })`).
+3. Specimens: `loadSpecimenDwc` (`/dwc_occurrences`, 50 ids a request, 3 in
+   flight) for every CollectionObject/FieldOccurrence, skipping records the
+   Field Assistant or Advanced already hold. About seven requests in flight in
+   all, below the limits in the next section.
+
+A second press on the same taxon reuses everything and makes no request. The
+columns (`associationExport.js`, tested in `associationExport.test.js`): the
+TaxonWorks association ID; for Subject and Object the current name with
+authorship, the name as recorded (the synonym the record was entered under,
+else the current name), family, subfamily, tribe, genus, subgenus, species
+epithet, authorship, anatomical part, record type and ID, OTU ID, and the
+specimen's catalog number, country, state/province, county, locality,
+latitude, longitude, date, collector and determiner from its DwC record; then
+relationship, citations, full references, citation notes (collector or
+determiner names the index files as citations), asserted distributions
+("(absent)" marked), depictions (Present/Absent), tags and data attributes
+("name: value"). Several values in one cell are separated by "; ". Uses
+TaxonPages' own `downloadFile` (`@/utils`) and its download button look
+(`IconDownload`, `IconSpinner`, as in the DwC filter). Checked with a mock
+(project files `ba-panel/fulldownloadcheck.mjs`), not yet live.
 
 ## Request pool and concurrency limits (speed-up from PR #1)
 
@@ -684,7 +734,8 @@ directions), Ixapion variegatum (attributes and subspecies), Donus elegans (tags
 Adosomus roridus (depictions and reference modals), and Hypera (490 records,
 pagination and global filtering). New-tab persistence and rank/group
 resets were checked; menus were verified at 390 px in both themes. A temporary
-browser fixture verified actual copy events with FO/CO suffixes and icon text.
+browser fixture verified actual copy events with FO/CO suffixes and icon text
+(since 2026-12-08 a separate Record type column, checked against a mock).
 
 The later Advanced updates were checked on the same date: all relationships;
 centered 50/100 selection; optional tribes on both

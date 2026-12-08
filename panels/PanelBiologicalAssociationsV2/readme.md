@@ -352,7 +352,18 @@ Active name filters are translated when switching synonyms or authorship.
   page 1, because their first hit is what was asked for; switching a column,
   author / year or original names on leaves the reader where they were; a new page size keeps the first visible
   record in view, so 51–100 at 50 per page becomes page 2 at 100 per page. The
-  count line names the records and the page, not the row range. The centered, unlabelled page-size
+  count line names the records ("895 of 895 records"), neither the row range
+  nor the page: since 2026-12-08 (ts) the page buttons show the last page
+  after the "...", so "· page 1 of 18" was dropped. Advanced's pages are
+  `AssociationPagination.vue`, a copy of the package's `VPagination` (TaxonPages
+  0.8.6) whose only change is that last-page button; the "..." in front of it
+  appears only when pages are actually skipped. Compare it with the package's
+  file when TaxonPages is updated. The count line sits with
+  **Reset filters and sorting** at the right end of the upper pagination row,
+  on the same line as the page buttons, and wraps below them on a narrow screen
+  (ts, 2026-12-08). In the header, the group row (Subject, Relationship,
+  Object, Metadata) and the column row are 4 px + 4 px apart instead of the
+  package's 12 px + 12 px. The centered, unlabelled page-size
   dropdown offers **50 or 100**; pagination is available above and below. Saved
   200-row settings fall back to 50 and removed authorship columns/filters are
   discarded during normalization.

@@ -16,12 +16,18 @@
     <p v-if="error" data-testid="advanced-metadata-error" role="alert" class="mb-3 text-sm">
       {{ error }} <VButton size="xs" variant="secondary" outline @click="retry">Retry</VButton>
     </p>
-    <div class="mb-3 flex flex-wrap items-center gap-3 text-sm">
-      <span data-testid="advanced-record-count">{{ countLabel }}</span>
-      <VButton size="xs" variant="secondary" outline @click="resetFilters">Reset filters and sorting</VButton>
-      <span v-if="hiddenFilterCount" class="opacity-70">{{ hiddenFilterCount }} hidden column filter(s) active</span>
+    <!-- Pages on the left; count and reset on the same line, aligned right
+         (ts, 2026-12-08). Wraps below the pages on a narrow screen. 8 px
+         (mb-2) to the table, half the usual 16 px (ts, 2026-12-08); the
+         lower page buttons keep the same distance (mt-2). -->
+    <div class="mb-2 flex flex-wrap items-center gap-3">
+      <AssociationPagination v-model="page" :total="filteredRows.length" :per="settings.per" />
+      <div class="ml-auto flex flex-wrap items-center justify-end gap-3 text-sm">
+        <span v-if="hiddenFilterCount" class="opacity-70">{{ hiddenFilterCount }} hidden column filter(s) active</span>
+        <span data-testid="advanced-record-count">{{ countLabel }}</span>
+        <VButton size="xs" variant="secondary" outline @click="resetFilters">Reset filters and sorting</VButton>
+      </div>
     </div>
-    <VPagination v-model="page" :total="filteredRows.length" :per="settings.per" class="mb-4" />
     <div ref="tableRoot" class="max-h-[70vh] overflow-auto">
       <VTable class="advanced-associations mx-auto">
         <VTableHeader class="advanced-header normal-case">
@@ -121,7 +127,7 @@
     <p v-else-if="!loading && !error && !visibleRows.length" data-testid="advanced-no-records" role="status" class="my-8 text-center">
       No records found.
     </p>
-    <VPagination v-model="page" :total="filteredRows.length" :per="settings.per" class="mt-4" />
+    <AssociationPagination v-model="page" :total="filteredRows.length" :per="settings.per" class="mt-2" />
   </div>
 </template>
 
@@ -129,6 +135,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { makeAPIRequest, sanitizeAndLinkifyHtml } from '@/utils'
 import AssociationSelectionMenu from './AssociationSelectionMenu.vue'
+import AssociationPagination from './AssociationPagination.vue'
 import NameDisplayInfo from './NameDisplayInfo.vue'
 import { alphabetical } from './groupStandardAssociations.js'
 import { ADVANCED_COLUMNS, DEFAULT_COLUMNS, columnValues, defaultAdvancedSettings, filterAdvancedRows, filterValues,
@@ -182,10 +189,10 @@ const valuesByColumn = computed(() => new Map(ADVANCED_COLUMNS.map(column => [co
   [...new Set(displayRows.value.flatMap(row => filterValues(row, column.key)))].sort(alphabetical)
 ])))
 const filteredRows = computed(() => sortAdvancedRows(filterAdvancedRows(displayRows.value, settings.value), settings.value.sort))
-const pageCount = computed(() => Math.max(1, Math.ceil(filteredRows.value.length / settings.value.per)))
-// One string, so the line the reader sees is the line a test can assert.
-const countLabel = computed(() => `${filteredRows.value.length} of ${displayRows.value.length} records`
-  + (filteredRows.value.length ? ` · page ${page.value} of ${pageCount.value}` : ''))
+// One string, so the line the reader sees is the line a test can assert. The
+// page number is not repeated here: the page buttons show it, and the last page
+// (ts, 2026-12-08, AssociationPagination.vue).
+const countLabel = computed(() => `${filteredRows.value.length} of ${displayRows.value.length} records`)
 const visibleRows = computed(() =>
   filteredRows.value.slice((page.value - 1) * settings.value.per, page.value * settings.value.per))
 const hiddenFilterCount = computed(() => Object.keys(settings.value.filters).filter(key => !settings.value.columns.includes(key)).length)
@@ -386,6 +393,11 @@ onBeforeUnmount(() => { disposed = true; ++imageRequest; document.removeEventLis
   );
 }
 :deep(th), :deep(td) { vertical-align: middle; }
+/* Less space between the group row and the column row, so the sticky header
+   takes less of the scroll box: 4 px on each side of the line between them
+   instead of VTableHeaderCell's 12 px (py-3) (ts, 2026-12-08). */
+:deep(.advanced-header tr:first-child th) { padding-bottom: 0.25rem; }
+:deep(.advanced-header tr:nth-child(2) th) { padding-top: 0.25rem; }
 :deep(.advanced-outline) {
   background-color: transparent;
   color: var(--color-base-soft);
@@ -398,7 +410,7 @@ onBeforeUnmount(() => { disposed = true; ++imageRequest; document.removeEventLis
   color: var(--color-secondary);
 }
 :deep(.advanced-sort) { background-color: transparent; color: inherit; border: 0; }
-/* VPagination marks the current page with `bg-primary`. In the dark theme
+/* VPagination (and AssociationPagination, its copy) marks the current page with `bg-primary`. In the dark theme
    `--tp-primary` is rgb(23,23,23) on a rgb(38,38,38) card -- a contrast of
    1.2:1, so the selected page reads as unselected. `--color-secondary` is the
    accent both themes define for exactly this and stays legible in either. */

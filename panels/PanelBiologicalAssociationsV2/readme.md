@@ -458,6 +458,31 @@ Set via `bind:` in `taxa_page.yml`, same mechanism as `subMaxImages` on the gall
 
 In Raw data view, a flat-eligible page (per `collapseAboveRank`) loads the flat table first; if its total exceeds `collapseThreshold` it then re-fetches as the grouped summary instead. Pages above the rank cutoff go straight to the grouped summary and never pay for the flat fetch.
 
+**This project (ts, 2026-12-08):** `collapseAboveRank: 'GenusGroup'` and no
+`collapseThreshold`. Raw data pages the records on every genus-group page
+(genus, subgenus) and species-group page, however many there are; family-group
+pages (family, subfamily, tribe, subtribe) and everything above, the project
+root included, keep the Family/Genus summary and page only after a group is
+opened. Until then it was `'SpeciesGroup'` with `collapseThreshold: 15`.
+
+Whenever Raw data shows the paged table (a flat page, or a group opened from
+the summary or from the Field Assistant), a **50 / 100** records-per-page
+dropdown sits above it, in the slot where Advanced shows its own
+(`RAW_PAGE_SIZES`, `readRawPerPage()`/`writeRawPerPage()` in
+`viewModePreference.js`, `setRawPerPage()` in the panel). Changing it keeps the
+first visible record in view, like Advanced (records 51–100 at 50 per page are
+page 1 at 100 per page). The choice is kept for the browser session like the
+view itself, under its own key, separate from Advanced's page size; the `per`
+prop is only the starting value. The summary has no dropdown.
+
+`collapseAboveRank` decides only Raw data's summary. Advanced and the Field
+Assistant follow their own rule (`isSpeciesRankPage`): a species-group page
+reads the page OTU (Advanced) and the shared `otu_query` index (Field
+Assistant), every broader page the TaxonName's descendants and the directional
+indexes, exactly as with the earlier `'SpeciesGroup'` setting. Following
+`collapseAboveRank` would have sent a genus page in Advanced to the genus OTU's
+own records only.
+
 ## Differences from the built-in panel
 
 - **Depictions** shown as thumbnails inline in the table; clicking opens the shared `../_shared/ImageLightbox.vue` with figure label, attribution, and source reference

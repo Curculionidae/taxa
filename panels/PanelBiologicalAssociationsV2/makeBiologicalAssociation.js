@@ -166,29 +166,6 @@ function publishedName(entity, otu, otuLink) {
   return ownName && nameKey(ownName) !== nameKey(published.cached) ? null : taxonNameHtml(published)
 }
 
-/**
- * The name a specimen's determination OTU carries now, for the Label cell of a
- * CO/FO (or an AnatomicalPart wrapping one) whose OTU is not a synonym. The OTU
- * record is the same source the "now" name, the link, Advanced and Raw data's
- * Genus/Species filters read; the specimen's DwC record is not: TaxonWorks
- * rebuilds that index separately, and it can still hold a name from before a
- * transfer -- "Hypera lunata Wollaston, 1854" for an FO filed under
- * Brachypera (Antidonus) lunata (ts, 2026-12-05). Null leaves the DwC name in
- * charge: an OTU without a TaxonName, or one with a name of its own.
- */
-function determinationName(otu) {
-  const taxonName = otu?.taxon_name
-  if (!taxonName?.cached) return null
-  if (otu.name && nameKey(otu.name) !== nameKey(taxonName.cached)) return null
-  const rank = String(taxonName.rank_string || '')
-  const oneWord = plainText(taxonName.cached).split(/\s+/).filter(Boolean).length === 1
-  // Determined to genus: "Carex sp.", without the genus author (see extractNameHtml)
-  if (/::GenusGroup::/.test(rank) || (!rank && oneWord)) {
-    return `${taxonName.cached_html || `<i>${escHtml(taxonName.cached)}</i>`} sp.`
-  }
-  return taxonNameHtml(taxonName)
-}
-
 function taxonNameHtml(taxonName) {
   const name = taxonName?.cached_html || (taxonName?.cached ? `<i>${escHtml(taxonName.cached)}</i>` : '')
   if (!name) return null
@@ -203,28 +180,26 @@ function nameHtmlFromScientificName(scientificName) {
 }
 
 /**
- * Returns { part, html } for Raw data's Anatomical part and Label cells.
+ * Returns { prefix, html } for the label cell.
  *
- * OTU              → { part: null, html: "<i>Genus species</i>" }
- * CO / FO          → { part: null, html: "<i>Genus species</i> Author, Year" }
+ * OTU              → { prefix: null, html: "<i>Genus species</i>" }
+ * CO / FO          → { prefix: null, html: "<i>Genus species</i> Author, Year" }
  *                    from the specimen's DWC scientificName (`specimenName`).
- * AnatomicalPart   → { part: "leaf", html: "<i>Genus species</i>" }
- *                    (part from object_label "leaf: Artemisia vulgaris", the
- *                    term exactly as recorded in TaxonWorks; when the part
- *                    wraps a CO/FO, `specimenName` fills the name)
- * Fallback         → { part, html: plain object_label text (part head removed) }
+ * AnatomicalPart   → { prefix: "Leaf of ", html: "<i>Genus species</i>" }
+ *                    (prefix from object_label "leaf: Artemisia vulgaris"; when
+ *                    the part wraps a CO/FO, `specimenName` fills the name)
+ * Fallback         → { prefix, html: plain object_label text (part head removed) }
  *
  * `specimenName` is the DWC scientificName resolved for a CO/FO entity (or the
  * CO/FO an AnatomicalPart wraps), passed in from the panel's DWC lookup.
- * The part has a column of its own, so the Label cell holds only the name and
- * the template can wrap it in a RouterLink to the OTU page.
+ * Keeping prefix separate lets the template wrap only the species name in a
+ * RouterLink to the OTU page.
  *
  * `dropAcceptedTail` is passed through to extractNameHtml: true once the caller
  * renders the accepted name itself.
  *
- * DWC's scientificName is meant to be the *valid* name, not the one the specimen
- * was determined as (and may lag behind it: see determinationName, which is
- * preferred whenever the OTU record is in hand). When the determination is a synonym (`dropAcceptedTail`), it
+ * DWC's scientificName is always the *valid* name, not the one the specimen was
+ * determined as. When the determination is a synonym (`dropAcceptedTail`), it
  * would repeat the accepted name the caller appends ("indefinitus now
  * indefinitus", OTU 722800). The recorded name then comes from the object_tag's
  * "det. <otu_tag>" span, or -- for an AnatomicalPart wrapping the specimen,
@@ -232,7 +207,7 @@ function nameHtmlFromScientificName(scientificName) {
  * A plant synonym published in another genus reads wrong in both; its
  * `publishedHtml` (see publishedName) then replaces them.
  */
-function buildLabelParts(entity, specimenName, dropAcceptedTail = false, recordedHtml = null, otuLink = null, publishedHtml = null, determinationHtml = null) {
+function buildLabelParts(entity, specimenName, dropAcceptedTail = false, recordedHtml = null, otuLink = null, publishedHtml = null) {
   // "sp." for a genus-only determination of a specimen, also when an
   // AnatomicalPart (a nidus, an egg) wraps that specimen.
   const speciesHtml = extractNameHtml(entity.object_tag, dropAcceptedTail, !!resolveSpecimenRef(entity), otuLink)
@@ -240,39 +215,36 @@ function buildLabelParts(entity, specimenName, dropAcceptedTail = false, recorde
 
   // AnatomicalPart: object_label leads with the part name, e.g.
   // "leaf: Artemisia vulgaris" or "nidus: FieldOccurrence 4996; <uuid>; …".
-  // Split it into the part term ("leaf") and the remainder (used both as the
+  // Split it into the "Leaf of " prefix and the remainder (used both as the
   // name when a real name span is present and as the fallback body).
-  let part = null
+  let prefix = null
   let partRemainder = null
   if (isPart) {
     const label = entity.object_label || ''
     const colonIdx = label.indexOf(': ')
     if (colonIdx > 0) {
-      part = label.slice(0, colonIdx).trim() || null
+      const raw = label.slice(0, colonIdx)
+      prefix = `${raw.charAt(0).toUpperCase() + raw.slice(1)} of `
       partRemainder = label.slice(colonIdx + 2)
     }
   }
 
   if (dropAcceptedTail && (publishedHtml || speciesHtml || recordedHtml)) {
-    return { part, html: publishedHtml || speciesHtml || recordedHtml }
+    return { prefix, html: publishedHtml || speciesHtml || recordedHtml }
   }
 
   // Preferred for any CO/FO (directly, or wrapped in an AnatomicalPart): the
-  // determination OTU's TaxonName as it stands now (determinationName), else
-  // the name from the specimen's DWC record. Both carry authorship.
-  if (determinationHtml) {
-    return { part, html: determinationHtml }
-  }
+  // determination name from the specimen's DWC record, which carries authorship.
   if (specimenName) {
-    return { part, html: nameHtmlFromScientificName(specimenName) }
+    return { prefix, html: nameHtmlFromScientificName(specimenName) }
   }
 
   if (speciesHtml) {
-    return { part, html: speciesHtml }
+    return { prefix, html: speciesHtml }
   }
 
-  // Fallback: raw label text, minus any part term already pulled off.
-  return { part, html: partRemainder ?? (entity.object_label || '') }
+  // Fallback: raw label text, minus any part-name prefix already pulled off.
+  return { prefix, html: partRemainder ?? (entity.object_label || '') }
 }
 
 export function makeBiologicalAssociation(
@@ -311,18 +283,16 @@ export function makeBiologicalAssociation(
 
   const subjLabel = buildLabelParts(subj, subjDwc?.scientificName || null, !!subjAccepted,
     subjAccepted ? recordedName(subjOtu) : null, otuLink(subj),
-    subjAccepted ? publishedName(subj, subjOtu, otuLink(subj)) : null,
-    subjSpecimen && !subjAccepted ? determinationName(subjOtu) : null)
+    subjAccepted ? publishedName(subj, subjOtu, otuLink(subj)) : null)
   const objLabel  = buildLabelParts(obj, objDwc?.scientificName || null, !!objAccepted,
     objAccepted ? recordedName(objOtu) : null, otuLink(obj),
-    objAccepted ? publishedName(obj, objOtu, otuLink(obj)) : null,
-    objSpecimen && !objAccepted ? determinationName(objOtu) : null)
+    objAccepted ? publishedName(obj, objOtu, otuLink(obj)) : null)
 
   return {
     id: data.id,
 
     subjectFamily:       displayFamily(basic?.subject?.family) || displayFamily(subjDwc?.family) || null,
-    subjectAnatomicalPart: subjLabel.part,
+    subjectLabelPrefix:  subjLabel.prefix,
     subjectSpeciesHtml:  subjLabel.html,
     subjectOtuId:        otuLink(subj)?.otuId || basic?.subject_otu_id || null,
     subjectHasTaxonName: hasTaxonName(subjOtu),
@@ -344,7 +314,7 @@ export function makeBiologicalAssociation(
     biologicalRelationship:    rel.name || '',
 
     objectFamily:       displayFamily(basic?.object?.family) || displayFamily(objDwc?.family) || null,
-    objectAnatomicalPart: objLabel.part,
+    objectLabelPrefix:  objLabel.prefix,
     objectSpeciesHtml:  objLabel.html,
     objectOtuId:        otuLink(obj)?.otuId || basic?.object_otu_id || null,
     objectHasTaxonName:  hasTaxonName(objOtu),
@@ -363,7 +333,7 @@ export function makeBiologicalAssociation(
 }
 
 
-/** The term at the head of the label is anatomy; BiologicalProperty is a different concept. */
+/** The label prefix is anatomy; BiologicalProperty is a different concept. */
 export function anatomicalPartName(entity) {
   if ((entity?.type || entity?.base_class) !== 'AnatomicalPart') return null
   const label = entity.label ?? entity.object_label ?? ''

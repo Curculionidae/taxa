@@ -21,9 +21,8 @@ taxa_page:
 
       - - - id: panel:biological-associations-v2
             bind:
-              # Raw data lists the records on every rank, paged from the index
-              # (no family/genus summary first). Was 'SpeciesGroup' + collapseThreshold: 15.
-              collapseAboveRank: 'HigherClassificationGroup'
+              collapseAboveRank: 'SpeciesGroup'
+              collapseThreshold: 15
 
   specimen_records:
     label: 'Specimen & Occurrence Records'

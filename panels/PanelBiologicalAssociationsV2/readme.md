@@ -21,9 +21,8 @@ Put this directory (PanelBiologicalAssociationsV2) into the panels folder on the
 By default the panel opens in **Raw data** on every taxonomic rank (`DEFAULT_VIEW_MODE` in
 `viewModePreference.js`). The buttons at
 the upper left select, in this order, **Raw data**, **Advanced** and **Field Assistant**. Raw data
-preserves the original detailed table, family/genus summaries, citations and
-specimen modals; it has no Depictions column (removed 2026-12-05, Advanced still
-offers one).
+preserves the original detailed table, family/genus summaries, citations, images
+and specimen modals.
 
 The chosen view is remembered for the next taxon page and for a newly opened
 tab, the same way the Advanced column settings are: it is held in localStorage
@@ -130,26 +129,6 @@ pages.
   reads "*Carex* L."; only a specimen determined to genus reads "*Carex* sp.".
   The Field Assistant view is unaffected: it groups by TaxonName and already
   shows and links the taxon.
-- **Only today's taxa (ts, 2026-12-05).** A valid name's page shows a record
-  only when the participant that is this taxon has its *current* name (its own
-  valid name, or the valid name its synonym points at) at or below the page's
-  TaxonName. TaxonWorks' `descendants` scope also reads invalid names filed below
-  the page -- the Hypera page received "Phytonomus fasciculatus" (Phytonomus is a
-  synonym under Hypera (Hypera)), now Brachypera (Antidonus) dauci -- and
-  `coordinatify` then adds the valid name's OTU. Those records are left out and
-  stay on the page of their current taxon, which reads them through
-  `coordinatify`. Same rule in all three views: Raw data and the Field Assistant
-  judge the side the taxon is on (the subject of `asSubject`, the object of
-  `asObject`), Advanced keeps a record when either participant is inside (the
-  object is only looked up where the subject is not). TaxonWorks has no "is A
-  below B" request, so `currentNameScope.js` climbs the parent chain of the
-  current names with the existing `/taxon_names?taxon_name_id[]=` request, one
-  level per request for all names at once, sharing ancestors with Advanced's
-  classification walk; a chain stops at the page, the root or a rank group
-  broader than the page's (a few requests on a genus page). Not applied on a
-  synonym's page or the root. A name that cannot be looked up keeps its record.
-  The Raw data fallback without the index (TaxonWorks pages the records itself)
-  is not narrowed.
 - Associations stored under nomenclatural synonyms and combinations are included
   through TaxonWorks' `coordinatify` OTU expansion. Only on the valid name's page:
   on a synonym's page (`taxon.is_valid === false`) every query leaves
@@ -188,10 +167,9 @@ pages.
   interpreted as anatomy.
 - The Field Assistant table omits the Relationship column, and has no
   relationship dropdown: the evidence rule above decides each row's colour, not
-  whether the row is there. In **Raw data** the Relationship column's filter
-  (with the grouped summary, a checkbox dropdown in the toolbar) lists every
-  available relationship; the selection is applied to the index before the page
-  is cut. Relationships containing `legacy` or
+  whether the row is there. A
+  checkbox dropdown in **Raw data** lists every available relationship. Raw data applies
+  the selected relationship IDs on the server before pagination. Relationships containing `legacy` or
   `undefined relationship` are initially disabled; informative relationships
   are enabled. Manual choices apply across taxon pages and newly opened tabs
   during the browser session. A session cookie validates preferences held in
@@ -219,15 +197,7 @@ For higher-rank Field Assistant pages, two directional
 All server pages are collected locally and only then published to Field Assistant.
 There is no progressive table update and no automatic visible-row enrichment.
 `/otus?otu_id[]=...` with `extend[]=taxon_name` is requested only for the unique
-OTUs needed to define the final Field Assistant groups, in bounded batches.
-Specimens on the opposite side get their locality and family from their OTU's
-`/otus/:id/inventory/dwc.json`, `DWC_CONCURRENCY` (6) inventories at once as a
-pool. Measured 2026-12-06 on Plantae (OTU 1360916, 2882 records, 296
-inventories; cache off, 3 interleaved rounds): 2 at once 46.6 s for the
-inventories, 4 (before 2026-12) 23.6 s, 6 15.5 s, 8 11.7-23.7 s with one
-request stalling 5.5 s; the median request stayed ~0.30 s up to 6. A weevil
-page needs few: its opposite side is mostly plant OTUs, not specimens
-(Curculionoidea: one inventory). The
+OTUs needed to define the final Field Assistant groups, in bounded batches. The
 complete, coordinatified Basic index remains available to Raw data where exact
 full-scope behavior is required. Raw data reads that index at the summary page
 size together with the same two directional requests the Field Assistant makes, all three in
@@ -483,158 +453,14 @@ Set via `bind:` in `taxa_page.yml`, same mechanism as `subMaxImages` on the gall
 
 | Prop | Type | Default | Description |
 |---|---|---|---|
-| `collapseAboveRank` | String | `'SpeciesGroup'` | Rank-group cutoff, inclusive: this rank and anything narrower (e.g. `'GenusGroup'` → genus, species, infraspecies) shows the flat per-record table in Raw data view; anything broader always shows the grouped family/genus summary. One of `'HigherClassificationGroup'`, `'FamilyGroup'`, `'GenusGroup'`, `'SpeciesGroup'`, `'SpeciesAndInfraspeciesGroup'` (same values as `rank_group` elsewhere in `taxa_page.yml`). `'HigherClassificationGroup'`, the broadest, means *never collapse*: every page lists its records, also the project root, whose rank matches no group. This site uses it since 2026-12-05. |
+| `collapseAboveRank` | String | `'SpeciesGroup'` | Rank-group cutoff, inclusive: this rank and anything narrower (e.g. `'GenusGroup'` → genus, species, infraspecies) shows the flat per-record table in Raw data view; anything broader always shows the grouped family/genus summary. One of `'HigherClassificationGroup'`, `'FamilyGroup'`, `'GenusGroup'`, `'SpeciesGroup'`, `'SpeciesAndInfraspeciesGroup'` (same values as `rank_group` elsewhere in `taxa_page.yml`). |
 | `collapseThreshold` | Number | `Infinity` | A flat-eligible page still escalates to the grouped summary if its record count exceeds this. `Infinity` (the default) disables the escalation. |
 
 In Raw data view, a flat-eligible page (per `collapseAboveRank`) loads the flat table first; if its total exceeds `collapseThreshold` it then re-fetches as the grouped summary instead. Pages above the rank cutoff go straight to the grouped summary and never pay for the flat fetch.
 
-**Raw data pages from the index, like Advanced (2026-12-05).** Before any
-details, Raw data reads the taxon's whole `/biological_associations/basic` index
-(the same read the Field Assistant makes; it also feeds the relationship
-dropdown). The flat table is then cut from those rows in the browser: count,
-page, relationship filter and summary-group drilldown are worked out locally,
-and the expensive full endpoint `/biological_associations?extend[]=object,subject,biological_relationship`
-is asked only for the 50 ids of the visible page (`biological_association_id[]`),
-as are distributions, citations and the `/basic` page. The page size is the reader's
-choice of **50 or 100** (`RAW_PAGE_SIZES`), a dropdown in the middle of the toolbar where
-Advanced shows its own; it starts at the `per` prop, is kept for the browser session like the
-view (`readRawPerPage`/`writeRawPerPage` in `viewModePreference.js`) and keeps the first
-visible record in view when changed. It is independent of Advanced's own page size. A family or the project
-root therefore costs the same per page as a species; only the one index read
-grows with the taxon. The records keep the index order across pages. The old
-server-scoped query (`otu_query[taxon_name_id][]` + `descendants`, relationship
-ids resolved through `/biological_relationships`) remains only as the fallback
-when the index could not be read. Raw data's count now equals the Field
-Assistant's: both leave out the same unnamed OTUs. Still loaded per page and per
-OTU: `/otus/:id/inventory/dwc.json` for every OTU with a specimen on the page,
-which is the whole inventory of that OTU.
-
-**Raw data column filters and sorting, like Advanced (2026-12-05).** Every
-column header of the record table has Advanced's two controls: a sort button
-(ascending, descending, off; off is the index order) and a checklist filter with
-search, *Select all*, *Reset to default* and *Apply* (`AssociationSelectionMenu.vue`,
-the same component). A count line above the table reads "X of Y records · page p
-of n", next to **Reset filters and sorting**. Filters and sorting act on **every
-record of the taxon**, not on the page shown: they run on the index rows in the
-browser before the page is cut, and only the visible page is then loaded in full
-(in R terms `filter()` and `arrange()` on the whole data frame, then `slice()`).
-The logic lives in `rawFilters.js` (tested in `rawFilters.test.js`); it turns each
-index row into Advanced's column values with `makeAdvancedRows` (recorded names,
-no authorship) and reuses Advanced's filter and sort functions.
-
-- Values per column: Anat. part (the term as recorded, listed like its cell
-  without "of": capitalised for the Subject, lower case for the Object; blank
-  for none), Label (sorted as it reads: the recorded name, "… now …" with the
-  name in current use for a synonym; filtered by two menus of its own, see
-  below), Relationship, Area (asserted distributions, else the
-  specimen's country: state: county), Citations (one term per publication, pages
-  dropped; the collector stands in where there is no citation).
-- **Why a filter needs every record, and what that costs.** The table shows
-  one page, but a filter or sort on Area or Citations has to see the value of
-  all records of the taxon (2886 on Curculionoidea), or "Area = Germany" would
-  only search the visible page. So the panel loads those values for every
-  record in the background. Timeline on Curculionoidea (2026-12-06):
-
-  | Stage | When | Request |
-  |---|---|---|
-  | First page of rows on screen | ~16 s | (unchanged by this loader) |
-  | Names of every record, Label/Relationship/Anat. part filters usable | ~18 s | `/otus` |
-  | Area and Citations filters usable | ~21 s (~48 s before 2026-12) | 76 requests: 60 `/asserted_distributions` and `/citations` (100 ids each, plus extra pages), 16 `/dwc_occurrences` |
-
-  The last stage never delays the first page; it only decides how long the
-  Area and Citations controls stay disabled. Before 2026-12 they stayed
-  disabled ~30 s after the rows appeared, now ~5 s. Nearly all of that gain is
-  the specimen read below (297 requests down to 16); the pool and higher
-  concurrency add ~2 s. Most of the remaining wait is the record index and the
-  first page, not this stage: speed up those if the page still feels slow.
-- The values are prepared in the background once the first page is on screen,
-  so they never delay it: first the names (OTUs and accepted names, mostly
-  already in hand; no classification walk, as there is no Family column), then the areas and citations
-  of every record (`/asserted_distributions` and `/citations` in batches of 100
-  ids, four batches in flight per kind, as Advanced does) and the specimen
-  localities: the DwC record of exactly the specimens the index refers to
-  (`/dwc_occurrences?collection_object_query[collection_object_id][]=…`, and
-  `field_occurrence_query[field_occurrence_id][]` for field occurrences;
-  `loadSpecimenDwc()`), 50 ids a request. 50 because the server resets the
-  HTTP/2 connection for a URL of ~6.4 KB (100 ids of this long parameter), and
-  that fails every other request in flight. Until 2026-12 this read each OTU's
-  whole `/otus/:id/inventory/dwc.json`: 297 requests on Curculionoidea, where
-  the new read needs 16 (778 distinct specimens on 2026-12-06), with identical
-  values for every specimen (country, state, county, collector, name, family;
-  checked 2026-12-05). Specimens whose record a visible page already loaded
-  with its OTU's inventory are taken from there, not asked for again (11 of 778
-  on that run). A failed batch leaves only its own specimens blank (checked by
-  aborting one: 50 fewer records, filters ready as usual); the filters are then
-  usable, but a note above the table says Area and Citations may miss records,
-  with a Retry that asks only for what is missing (the areas, citations and
-  specimens already loaded are kept).
-  The batches run as a pool (`concurrency.js`), so a slow request never holds
-  back the queue. How many run at once was measured on Curculionoidea
-  (2026-12-06; 76 requests, cache off, 3 interleaved rounds per setting):
-
-  | In flight (areas & citations each / specimens) | Most at once | This stage | Median request |
-  |---|---|---|---|
-  | 1 / 1 | 4 | 8.9 s | 0.23 s |
-  | 2 / 2 (before 2026-12) | 7 | 4.9 s | 0.24 s |
-  | **4 / 3 (now)** | 11–12 | 3.0 s | 0.24 s |
-  | 8 / 6 | 22 | 2.0 s, one run 8.0 s | 0.33 s, one run 1.7 s |
-  | 16 / 12 | 44 | 1.8–3.1 s | 0.5–0.7 s |
-
-  Up to ~12 at once each request stays as fast as alone, so the server is not
-  strained; beyond that every request slows down and one run hit a 46 s
-  stall. 4 / 3 (`METADATA_CONCURRENCY`, `SPECIMEN_DWC_CONCURRENCY`) is the
-  ceiling: do not raise it for the ~1 s it would gain on a shared server.
-  Fewer requests remains the lever that matters.
-  These limits are Raw data's own. The Advanced table uses the same loader
-  (`loadAdvancedMetadata`) but keeps its 2 per kind
-  (`DEFAULT_METADATA_CONCURRENCY`): it loads up to five kinds at once (tags,
-  attributes, depictions, areas, citations), and 4 each would be 20 requests in
-  flight.
-  Until a column's values are in, its controls are disabled; a saved filter or
-  sort on Area or Citations waits for them rather than acting on blanks. On a
-  large taxon the Area and Citations filters therefore become available last
-  (Curculionoidea, 2886 records: ~21 s after opening the page, ~48 s before).
-- The Relationship column's filter **is** the panel's relationship selection
-  (session-wide, legacy and undefined relationships off by default); the
-  "Relationships (x/y)" dropdown in the toolbar is now shown only with the
-  grouped summary. Its *Reset to default* restores that default.
-- Every other filter menu offers only the terms of records the relationship
-  selection lets through (`rawOptionRows()` in `rawFilters.js`; the same
-  `rawCandidateRows` the page is cut from). Before 2026-12-05 the menus listed
-  the terms of all records, so on Hypera the Genus filter offered Brachypera,
-  whose records (Hypera lunata, now Brachypera (Antidonus) lunata) are probably
-  on legacy relationships: picking it gave "0 of 664 records". Tick the
-  legacy relationships and the term comes back. A term that is selected but
-  hidden this way stays listed, so it can be undone.
-- The other filters and the sort are kept for the browser session per target
-  group and rank (`taxonpages:raw:<advancedScope>`), separate from Advanced's,
-  and restored on mount. Everything ticked counts as no filter.
-- A Field Assistant drilldown shows exactly the records that were clicked: its
-  filters are disabled (sorting still works) and the count line says so.
-- **Label: Genus and Species filters (2026-12-05).** Instead of one filter the
-  Label column of Subject and Object has two, the buttons **Filter Genus** and
-  **Filter Species** (`text` prop of `AssociationSelectionMenu.vue`; Advanced still
-  shows "Filter"). Both list the **name in current use only**: a record entered
-  under a synonym is found under its accepted genus and species, and the
-  recorded genus is not offered. Species is the binomial ("Hypera postica"), so
-  one epithet in two genera stays two species; subgenus and everything below
-  species (subspecies, subsp., var.) are dropped, so "Hypera postica tenuis" is
-  Hypera postica. A genus-rank name has a genus and a blank species; family-group
-  and higher names and participants without a TaxonName are blank in both. The
-  rank comes from the TaxonName's `rank_string` (ICZN `SpeciesGroup`, ICN
-  `SpeciesAndInfraspeciesGroup`, `GenusGroup`); `currentGenusSpecies()` in
-  `rawFilters.js`, tested case by case in `rawFilters.test.js`. The two filters
-  combine with each other and with every other column (AND).
-- When the filters leave nothing, the header stays with the message "No records
-  match the current filters.", so a filter can be undone in place.
-- Layout as in Advanced: the table scrolls in its own box (at most 70 % of the
-  window height) under a sticky header; the group row (Subject, Relationship,
-  Object, Metadata) is centred and as tall as Advanced's; the header has no
-  vertical rules, the body keeps them; column names do not wrap.
-
 ## Differences from the built-in panel
 
-- **Depictions** are not shown in Raw data (column removed 2026-12-05). Advanced has an optional Depictions column; its thumbnails open the shared `../_shared/ImageLightbox.vue` with figure label and attribution
+- **Depictions** shown as thumbnails inline in the table; clicking opens the shared `../_shared/ImageLightbox.vue` with figure label, attribution, and source reference
 - **Asserted distributions** shown as a list of area names per row (absent records struck through)
 - **Citations** shown as clickable short references (e.g. "Masur & Wartmann, 2025:93"); clicking opens a modal with the full formatted reference, with URLs rendered as clickable links
 - Order and Genus columns removed to reduce horizontal clutter
@@ -651,25 +477,27 @@ Advanced uses the same primary request as the built-in panel:
 intentional: it avoids the browser slowdown caused by loading the complete
 association index before rendering Advanced.
 
-In Raw data view, after loading the associations page (one call to `/biological_associations?extend[]=...`), three additional batch requests are fired in parallel:
+In Raw data view, after loading the associations page (one call to `/biological_associations?extend[]=...`), four additional batch requests are fired in parallel:
 
-1. `/asserted_distributions?biological_association_id[]=...`  
+1. `/depictions?depiction_object_type=BiologicalAssociation&depiction_object_id[]=...`  
+   Returns depiction records for associations on the current page.
+
+2. `/depictions/gallery?depiction_id[]=...`  
+   Returns full image data in one call: thumb/original URLs, figure label, and attribution. This is the same endpoint used by the gallery panel internally (`useGallery.js`).  
+   Followed by one batch call to `/images?image_id[]=...&extend[]=source` to fetch publication sources for all images at once.
+
+3. `/asserted_distributions?biological_association_id[]=...`  
    Returns asserted distribution records grouped by association ID.
 
-2. `/citations?citation_object_type=BiologicalAssociation&citation_object_id[]=...&extend[]=source`  
+4. `/citations?citation_object_type=BiologicalAssociation&citation_object_id[]=...&extend[]=source`  
    Returns citation records with the full source object embedded — no separate `/sources` call needed.
 
-3. `/biological_associations/basic` with the same scope and page, for families and OTU ids.
-
-Raw data no longer requests depictions (`/depictions`, `/depictions/gallery`,
-`/images?extend[]=source`); those three calls went with its Depictions column.
-
-The distribution and citation lists consume
+The depiction, gallery, image-source, distribution and citation lists consume
 all server pages, including server-capped page sizes. Stale loads stop paging.
 
 ## Lightbox
 
-Used by Advanced's Depictions column. The shared `../_shared/ImageLightbox.vue` (see `../_shared/readme.md`). A BA plate is
+The shared `../_shared/ImageLightbox.vue` (see `../_shared/readme.md`). A BA plate is
 not an Otu/CO/FO depiction, so `makeGalleryImage()` shapes each image with the plate
 text as top-level fields the lightbox renders as a caption block (label bold, caption
 beneath) rather than a fake `depictions` entry:
@@ -685,22 +513,7 @@ beneath) rather than a fake `depictions` entry:
 - `useOtuPageRequest` is called with key `panel:biological-associations-v2` to avoid cache collisions with the built-in panel
 - The `citations` plain string from the basic endpoint is kept as a fallback for rows where no structured citations are found via `/citations`
 - The subject/object "ⓘ" button opens `../_shared/DwcTable.vue` (shared with PanelMapV2 and PanelGallery — see `../_shared/readme.md`). A subject/object can be an `AnatomicalPart` wrapping a CollectionObject/FieldOccurrence (e.g. a nidus) rather than the specimen directly; `resolveSpecimenRef()` in `makeBiologicalAssociation.js` parses the wrapped specimen's type+id out of `object_label` so locality/collector lookup and the info button still work for those rows
-- **Anatomical part columns:** Raw data has an **Anatomical part** column before the
-  **Label** of both Subject and Object (headed **Anat. part** in Raw data and Advanced
-  since 2026-12-05, to keep the columns narrow), so a row reads left to right like a sentence:
-  `Larvae of` *Hypera postica* `feeding on` `leaf of` *Medicago sativa*. The column shows the
-  term as recorded in TaxonWorks (the head of the AnatomicalPart's
-  `object_label`, e.g. `larvae` from `larvae: Hypera …`), not mapped to Plant Ontology
-  groups, followed by "of"; only the Subject's part, which starts the sentence, is
-  capitalised (`rawPartLabel()` in `rawFilters.js`, ts 2026-12-05; Advanced keeps
-  the bare term); it is blank when
-  the participant is not an AnatomicalPart. Raw data has **no Family columns** since
-  2026-12-05 (ts): Subject and Object are Anat. part and Label only.
-  The Label cell holds only the name (genus and species together). Until 2026-12 the
-  part was a `"Larvae of "` prefix inside the Label cell (`subjectLabelPrefix`);
-  `makeBiologicalAssociation()` now returns `subjectAnatomicalPart` /
-  `objectAnatomicalPart` instead.
-- **Label cell for a CO/FO entity:** a CollectionObject/FieldOccurrence subject or object has no clean taxon-name span in its `object_tag` — only a catalog-string `object_label` (`"FieldOccurrence 5000; <uuid>; <locality>"`). The panel resolves the determination name from the specimen's DWC record (`scientificName`, authorship included), fetched in the same per-OTU `dwc.json` call that supplies the Area-column locality. `buildLabelParts()` renders it italic-name + roman-authorship and the template links it to the OTU page; the "Collection Object"/"Field Occurrence" tag + ⓘ button are unaffected. When the entity is an `AnatomicalPart` wrapping the specimen, its part name goes to the **Anatomical part** column (above). Falls back to the raw `object_label` only when no DWC record is found (undetermined specimen, or one absent from the OTU inventory). **Since 2026-12-05 the determination OTU's own TaxonName comes first** (`determinationName()`), whenever that OTU is loaded, has a TaxonName, no name of its own and is not a synonym: TaxonWorks' DwC index can lag behind a transfer, and on Hypera it still read "Hypera lunata Wollaston, 1854" for field occurrences filed under *Brachypera (Antidonus) lunata*, so the cell showed an old name without "now" while the Genus filter (OTU record) placed the row in Brachypera. A genus-rank determination reads "Genus sp.". The DwC record still supplies locality, collector and family; a synonym OTU keeps "recorded now current".
+- **Label cell for a CO/FO entity:** a CollectionObject/FieldOccurrence subject or object has no clean taxon-name span in its `object_tag` — only a catalog-string `object_label` (`"FieldOccurrence 5000; <uuid>; <locality>"`). The panel resolves the determination name from the specimen's DWC record (`scientificName`, authorship included), fetched in the same per-OTU `dwc.json` call that supplies the Area-column locality. `buildLabelParts()` renders it italic-name + roman-authorship and the template links it to the OTU page; the "Collection Object"/"Field Occurrence" tag + ⓘ button are unaffected. When the entity is an `AnatomicalPart` wrapping the specimen, its part name stays as a `"Nidus of …"` prefix. Falls back to the raw `object_label` only when no DWC record is found (undetermined specimen, or one absent from the OTU inventory).
 
 ## Verification
 

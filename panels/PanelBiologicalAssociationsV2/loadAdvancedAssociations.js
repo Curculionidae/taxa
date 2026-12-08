@@ -1,5 +1,4 @@
 import { fetchRowsInBatches } from './loadStandardAssociations.js'
-import { mapWithConcurrency } from './concurrency.js'
 import { shortCitation, stripHtml } from '../_shared/citationText.js'
 import { areaLabel } from './areaLabel.js'
 
@@ -39,37 +38,11 @@ function citationEntry(row, sources) {
   }
 }
 
-/**
- * Metadata batches in flight per kind, for Raw data's column filters only:
- * they load distributions and citations side by side with
- * SPECIMEN_DWC_CONCURRENCY specimen batches, so 4 + 4 + 3 = ~11 requests run
- * at once. Raw data passes this explicitly; every other caller gets
- * loadAdvancedMetadata's default of 2.
- *
- * Measured on Curculionoidea (2026-12-06, table in readme.md "Raw data"): at
- * ~11 in flight each request is as fast as alone (median 0.24 s) and the 76
- * requests take 3.0 s; with 2 per kind (before 2026-12) 4.9 s. Doubling to 8
- * gains ~1 s but slows every request (0.33 s) and once stalled for 8 s on
- * the shared server. Keep this the ceiling.
- */
-export const METADATA_CONCURRENCY = 4
-
-/**
- * The default, used by the Advanced table, which is not tuned here: it loads
- * every missing kind at once (tags, attributes, depictions, distributions,
- * citations; AdvancedAssociationsTable.vue loadMetadataOnce), so 4 per kind
- * would put up to 20 requests in flight, past the ~12 the server takes
- * without slowing down. 2 per kind is what Advanced always had (as rounds
- * until 2026-12, now a pool of 2: same peak load).
- */
-export const DEFAULT_METADATA_CONCURRENCY = 2
-
 /** Reuse the existing read-only client; bound query lengths and paginate each
  * annotation batch. Loading complete lightweight indices makes global filters
  * accurate without downloading full association records or full-size images.
  */
-export async function loadAdvancedMetadata(ids, kind, api, isCurrent = () => true, sourceCache = new Map(),
-  concurrency = DEFAULT_METADATA_CONCURRENCY) {
+export async function loadAdvancedMetadata(ids, kind, api, isCurrent = () => true, sourceCache = new Map()) {
   const config = {
     // These two requests deliberately mirror the old built-in panel. The
     // gallery endpoint already returns the image payload, and distributions
@@ -88,18 +61,22 @@ export async function loadAdvancedMetadata(ids, kind, api, isCurrent = () => tru
     if (typeParam) query.set(typeParam, 'BiologicalAssociation')
     return api.get(path + '?' + query, { params: { page, per } })
   }
-  // Batches of 100 ids bound the URL length; `concurrency` of them in flight
-  // per kind bound the pressure on the server (see concurrency.js and the two
-  // constants above).
-  const rowKey = kind === 'depictions'
-    ? row => row.id ?? `${row.depiction_object_id}:${row.image?.id ?? row.image?.thumb ?? JSON.stringify(row)}`
-    : row => row.id
-  const batches = []
-  for (let offset = 0; offset < ids.length; offset += 100) batches.push(ids.slice(offset, offset + 100))
-  const results = await mapWithConcurrency(batches,
-    concurrency, batch => fetchRowsInBatches(batch, request, isCurrent, rowKey), isCurrent)
-  if (!results || results.some(result => !result)) return null
-  const rows = results.flat()
+  const rows = []
+  // Two batches at a time per metadata kind. This bounds both URL length and
+  // API pressure while avoiding a long serial queue on genus/family pages.
+  for (let offset = 0; offset < ids.length && isCurrent(); offset += 200) {
+    const batches = [ids.slice(offset, offset + 100), ids.slice(offset + 100, offset + 200)].filter(batch => batch.length)
+    const rowKey = kind === 'depictions'
+      ? row => row.id ?? `${row.depiction_object_id}:${row.image?.id ?? row.image?.thumb ?? JSON.stringify(row)}`
+      : row => row.id
+    const results = await Promise.allSettled(batches.map(batch => fetchRowsInBatches(batch, request, isCurrent, rowKey)))
+    if (!isCurrent()) return null
+    for (const result of results) {
+      if (result.status === 'rejected') throw result.reason
+      if (!result.value) return null
+      rows.push(...result.value)
+    }
+  }
   if (!isCurrent()) return null
   // Resolve the sources of this batch before publishing it, so a citation is
   // never briefly linked and then demoted once its type is known.

@@ -40,7 +40,7 @@ test('CO/FO label uses the DWC scientificName (italic name + roman authorship), 
 
   const ba = makeBiologicalAssociation(baseData, [], [], [], basic, locality)
 
-  assert.equal(ba.subjectAnatomicalPart, null)
+  assert.equal(ba.subjectLabelPrefix, null)
   assert.equal(
     ba.subjectSpeciesHtml,
     '<i>Hypera (Kippenbergia) arator</i> (Linnaeus, 1758)'
@@ -53,7 +53,7 @@ test('CO/FO label uses the DWC scientificName (italic name + roman authorship), 
   assert.ok(!ba.subjectSpeciesHtml.includes('FieldOccurrence 5000'))
 })
 
-test('an AnatomicalPart wrapping a CO/FO keeps its part name apart and links the DWC name', () => {
+test('an AnatomicalPart wrapping a CO/FO keeps its part-name prefix and links the DWC name', () => {
   const data = {
     ...baseData,
     subject: {
@@ -69,7 +69,7 @@ test('an AnatomicalPart wrapping a CO/FO keeps its part name apart and links the
 
   const ba = makeBiologicalAssociation(data, [], [], [], basic, locality)
 
-  assert.equal(ba.subjectAnatomicalPart, 'nidus')
+  assert.equal(ba.subjectLabelPrefix, 'Nidus of ')
   assert.equal(
     ba.subjectSpeciesHtml,
     '<i>Hypera (Kippenbergia) arator</i> (Linnaeus, 1758)'
@@ -83,13 +83,13 @@ test('OTU entities are unchanged (no specimen name in play)', () => {
 
   // object is the Dianthus OTU: the name comes from its otu_tag span, with
   // TaxonWorks' own italics
-  assert.equal(ba.objectAnatomicalPart, null)
+  assert.equal(ba.objectLabelPrefix, null)
   assert.equal(ba.objectSpeciesHtml, '<i>Dianthus carthusianorum</i> L.')
   assert.equal(ba.objectOtuId, 1383723)
   assert.equal(ba.objectSpecimenType, null)
 })
 
-test('AnatomicalPart of a taxon (no wrapped specimen) splits into a part term + name', () => {
+test('AnatomicalPart of a taxon (no wrapped specimen) splits into a part prefix + name', () => {
   const data = {
     ...baseData,
     subject: {
@@ -105,10 +105,10 @@ test('AnatomicalPart of a taxon (no wrapped specimen) splits into a part term + 
 
   // resolveSpecimenRef finds no CollectionObject/FieldOccurrence token, so
   // there is no specimen name and no ⓘ button; the part name is still pulled
-  // off as the part term and the ": " head dropped from the body (same shape the
+  // off as a prefix and the ": " head dropped from the body (same shape the
   // specimen-wrapping and name-span AnatomicalPart cases already produce).
   assert.equal(ba.subjectSpecimenType, null)
-  assert.equal(ba.subjectAnatomicalPart, 'larvae')
+  assert.equal(ba.subjectLabelPrefix, 'Larvae of ')
   assert.equal(
     ba.subjectSpeciesHtml,
     '<i>Hypera</i> (<i>Kippenbergia</i>) <i>arator</i> (Linnaeus, 1758)'
@@ -120,7 +120,7 @@ test('CO/FO with no DWC record shows the determination from its tag', () => {
 
   // The determination OTU has a name of its own ("Hypera arator" in bold) that
   // only repeats its taxon name, so the taxon name is shown.
-  assert.equal(ba.subjectAnatomicalPart, null)
+  assert.equal(ba.subjectLabelPrefix, null)
   assert.equal(ba.subjectSpeciesHtml, '<i>Hypera</i> (<i>Kippenbergia</i>) <i>arator</i>')
 })
 
@@ -145,7 +145,7 @@ test('a CollectionObject and a FieldOccurrence sharing a numeric id do not colli
   assert.equal(fo.subjectCollector, 'Jilg')
 })
 
-test('AnatomicalPart fallback (no DWC, no name span) keeps the part name apart and drops the catalog head', () => {
+test('AnatomicalPart fallback (no DWC, no name span) keeps the part-name prefix and drops the catalog head', () => {
   const data = {
     ...baseData,
     subject: {
@@ -158,7 +158,7 @@ test('AnatomicalPart fallback (no DWC, no name span) keeps the part name apart a
 
   const ba = makeBiologicalAssociation(data, [], [], [], basic, new Map())
 
-  assert.equal(ba.subjectAnatomicalPart, 'nidus')
+  assert.equal(ba.subjectLabelPrefix, 'Nidus of ')
   assert.equal(ba.subjectSpeciesHtml, 'FieldOccurrence 4996; 1234abcd-0000; Germany')
   assert.ok(!ba.subjectSpeciesHtml.startsWith('nidus:'))
 })
@@ -325,74 +325,4 @@ test('only an ICN synonym with an original combination reads as published', () =
   // without an original combination there is nothing else to show
   const lens = { ...DORYCNIUM_SUFFRUTICOSUM, cached_original_combination: null, cached_original_combination_html: null }
   assert.equal(publishedTaxonName(lens), lens)
-})
-
-// ---- A specimen's name comes from its OTU record, not a lagging DwC index ----
-// Case from Hypera (ts, 2026-12-05): FOs of Brachypera (Antidonus) lunata whose
-// DwC record still read "Hypera lunata Wollaston, 1854", shown without "now"
-// while the Genus filter (OTU record) placed them in Brachypera.
-const LUNATA = {
-  id: 1500, name: null, taxon_name_id: 150,
-  taxon_name: { id: 150, cached: 'Brachypera (Antidonus) lunata',
-    cached_html: '<i>Brachypera</i> (<i>Antidonus</i>) <i>lunata</i>', cached_author_year: '(Wollaston, 1854)',
-    cached_valid_taxon_name_id: 150, rank_string: 'NomenclaturalRank::Iczn::SpeciesGroup::Species' }
-}
-const lunataFo = { base_class: 'FieldOccurrence', id: 6100,
-  object_tag: 'det. <span class="otu_tag"><i>Brachypera</i> (<i>Antidonus</i>) <i>lunata</i></span> by X',
-  object_label: 'FieldOccurrence 6100; abc; Greece' }
-const lunataPart = { base_class: 'AnatomicalPart', id: 6101,
-  object_tag: '<span>larvae: <span class="otu_tag"><i>Brachypera</i> (<i>Antidonus</i>) <i>lunata</i></span></span>',
-  object_label: 'larvae: FieldOccurrence 6100; abc; Greece' }
-const staleDwc = new Map([['FieldOccurrence:6100', { scientificName: 'Hypera lunata Wollaston, 1854' }]])
-const lunataBasic = { subject_otu_id: 1500, object_otu_id: 1383723 }
-const withOtus = (...otus) => new Map(otus.map(otu => [String(otu.id), otu]))
-
-test('a specimen of a valid OTU shows the OTU\'s current name, not a stale DwC name', () => {
-  for (const subject of [lunataFo, lunataPart]) {
-    const ba = makeBiologicalAssociation({ ...baseData, subject }, [], [], [], lunataBasic, staleDwc, withOtus(LUNATA))
-    assert.equal(ba.subjectSpeciesHtml, '<i>Brachypera</i> (<i>Antidonus</i>) <i>lunata</i> (Wollaston, 1854)')
-    assert.equal(ba.subjectAcceptedNameHtml, null, 'not a synonym: no "now"')
-    assert.equal(ba.subjectSpecimenType, 'FieldOccurrence')
-    assert.equal(ba.subjectLocality.scientificName, 'Hypera lunata Wollaston, 1854', 'DwC still supplies the details')
-  }
-  const part = makeBiologicalAssociation({ ...baseData, subject: lunataPart }, [], [], [], lunataBasic, staleDwc, withOtus(LUNATA))
-  assert.equal(part.subjectAnatomicalPart, 'larvae')
-})
-
-test('a specimen of a synonym OTU still reads "recorded now current"', () => {
-  const synonym = { id: 1501, name: null, taxon_name_id: 151,
-    taxon_name: { id: 151, cached: 'Hypera lunata', cached_html: '<i>Hypera lunata</i>', cached_author_year: 'Wollaston, 1854',
-      cached_valid_taxon_name_id: 150 },
-    accepted_taxon_name: LUNATA.taxon_name, accepted_otu_id: 1500 }
-  const fo = { ...lunataFo, object_tag: 'det. <span class="otu_tag"><i>Hypera lunata</i></span> by X' }
-  const ba = makeBiologicalAssociation({ ...baseData, subject: fo }, [], [], [], { ...lunataBasic, subject_otu_id: 1501 },
-    staleDwc, withOtus(synonym))
-  assert.equal(ba.subjectSpeciesHtml, '<i>Hypera lunata</i>')
-  assert.equal(ba.subjectAcceptedNameHtml, '<i>Brachypera</i> (<i>Antidonus</i>) <i>lunata</i> (Wollaston, 1854)')
-})
-
-test('a specimen determined to genus reads "sp." from its OTU too', () => {
-  const genus = { id: 1502, name: null, taxon_name_id: 152,
-    taxon_name: { id: 152, cached: 'Erodium', cached_html: '<i>Erodium</i>', cached_author_year: "L'Hér.",
-      cached_valid_taxon_name_id: 152, rank_string: 'NomenclaturalRank::Icn::GenusGroup::Genus' } }
-  const co = { base_class: 'CollectionObject', id: 7, object_tag: 'det. <span class="otu_tag"><i>Erodium</i></span>',
-    object_label: 'CollectionObject 7; abc' }
-  const dwc = new Map([['CollectionObject:7', { scientificName: "Erodium L'Hér." }]])
-  const ba = makeBiologicalAssociation({ ...baseData, object: co }, [], [], [], { ...basic, object_otu_id: 1502 }, dwc, withOtus(genus))
-  assert.equal(ba.objectSpeciesHtml, '<i>Erodium</i> sp.')
-})
-
-test('without a TaxonName, or with a name of its own, the DwC name still stands', () => {
-  const unnamed = { id: 1503, name: 'morphospecies 4', taxon_name_id: null, taxon_name: null }
-  const ownName = { ...LUNATA, id: 1504, name: 'Hypera lunata (Aegean form)' }
-  for (const otu of [unnamed, ownName]) {
-    const ba = makeBiologicalAssociation({ ...baseData, subject: lunataFo }, [], [], [],
-      { ...lunataBasic, subject_otu_id: otu.id }, staleDwc, withOtus(otu))
-    assert.equal(ba.subjectSpeciesHtml, '<i>Hypera lunata</i> Wollaston, 1854')
-  }
-  // An own name that only repeats the taxon name is no own name
-  const repeat = { ...LUNATA, id: 1505, name: 'Brachypera (Antidonus) lunata' }
-  const ba = makeBiologicalAssociation({ ...baseData, subject: lunataFo }, [], [], [],
-    { ...lunataBasic, subject_otu_id: 1505 }, staleDwc, withOtus(repeat))
-  assert.equal(ba.subjectSpeciesHtml, '<i>Brachypera</i> (<i>Antidonus</i>) <i>lunata</i> (Wollaston, 1854)')
 })

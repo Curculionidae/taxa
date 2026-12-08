@@ -7,7 +7,7 @@ export { advancedScope } from './browserSessionStorage.js'
 const participantColumns = side => [
   ['family', 'Family'], ['subfamily', 'Subfamily', true], ['tribe', 'Tribe', true], ['genus', 'Genus'],
   ['subgenus', 'Subgenus', true], ['species', 'Species'],
-  ['part', 'Anat. part']
+  ['part', 'Anatomical part']
 ].map(([field, label, optional]) => ({ key: `${side}.${field}`, side, field, label, optional: !!optional }))
 
 export const ADVANCED_COLUMNS = [

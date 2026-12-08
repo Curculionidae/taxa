@@ -647,8 +647,24 @@ pages (family, subfamily, tribe, subtribe) and everything above, the project
 root included, keep the Family/Genus summary and page only after a group is
 opened. Until then it was `'SpeciesGroup'` with `collapseThreshold: 15`.
 
-Whenever Raw data shows the paged table (a flat page, or a group opened from
-the summary or from the Field Assistant), a **50 / 100** dropdown followed
+On those summary pages "Group by" offers **Family**, **Genus** and **None**
+(ts, 2026-12-08). None drops the grouping and shows every record of the taxon
+in the paged table, exactly as a genus page does: same 50 / 100 dropdown,
+page buttons, relationship filter and header count (`groupBy` 'none',
+`canGroup`/`showSummary` and `setGroupBy()` in the panel). The Group by row
+stays above the table, so Family or Genus brings the summary back at once from
+the index already loaded. The choice is saved for the browser session like the
+view and the page size, under its own key (`RAW_GROUP_BY`,
+`readRawGroupBy()`/`writeRawGroupBy()` in `viewModePreference.js`, restored in
+`restoreViewMode()` before the first request), so the next taxon page, a new
+tab or a reload opens with the same grouping; anything unknown falls back to
+Family. Mock check: project files `ba-panel/reviewfixcheck.mjs none` (family
+page: None → 50 rows, 3 pages, 119 in the header; page 2 kept across a visit
+to Advanced; Genus and back to None without a request; None still chosen
+after a reload).
+
+Whenever Raw data shows the paged table (a flat page, Group by None, or a
+group opened from the summary or from the Field Assistant), a **50 / 100** dropdown followed
 by "per page" sits above it, in the slot where Advanced shows its own
 (`RAW_PAGE_SIZES`, `readRawPerPage()`/`writeRawPerPage()` in
 `viewModePreference.js`, `setRawPerPage()` in the panel). Changing it keeps the
@@ -776,7 +792,9 @@ and the next tab, the preference dying with the browser session, a stored view
 the panel no longer has falling back to Raw data (and an unknown one
 never being written), and blocked storage leaving the default in place instead
 of throwing (tests added 2026-12-08; the text above had described them before
-they existed). The restore on mount (`restoreViewMode`) and a Records
+they existed). The same file tests Raw data's Group by choice (order and
+labels, Family by default, read back, unknown values ignored, gone with the
+session). The restore on mount (`restoreViewMode`) and a Records
 drilldown into Raw data leaving the saved view alone (`showStandardRecords`)
 have no unit test: the panel itself is only checked in a browser.
 

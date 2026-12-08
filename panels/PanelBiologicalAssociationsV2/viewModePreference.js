@@ -55,3 +55,28 @@ export function readRawPerPage(fallback = RAW_PAGE_SIZES[0], browser = globalThi
 export function writeRawPerPage(per, browser = globalThis) {
   if (RAW_PAGE_SIZES.includes(per)) writeBrowserSession(RAW_PER_PAGE_KEY, per, browser)
 }
+
+const RAW_GROUP_BY_KEY = 'taxonpages:biological-associations:raw-group-by'
+
+/** Raw data's "Group by" on summary pages (family group and above), in button
+ * order: the summary by family or by genus, or none -- every record in the
+ * paged table (ts, 2026-12-08). */
+export const RAW_GROUP_BY = Object.freeze(['family', 'genus', 'none'])
+
+export const RAW_GROUP_BY_LABELS = Object.freeze({
+  family: 'Family',
+  genus: 'Genus',
+  none: 'None'
+})
+
+/** The grouping the reader last chose, kept like the view and the page size:
+ * for the next taxon page and tab, until the browser session ends. Anything
+ * else falls back to Family, the panel's grouping before the choice. */
+export function readRawGroupBy(browser = globalThis) {
+  const value = readBrowserSession(RAW_GROUP_BY_KEY, browser)
+  return RAW_GROUP_BY.includes(value) ? value : RAW_GROUP_BY[0]
+}
+
+export function writeRawGroupBy(value, browser = globalThis) {
+  if (RAW_GROUP_BY.includes(value)) writeBrowserSession(RAW_GROUP_BY_KEY, value, browser)
+}

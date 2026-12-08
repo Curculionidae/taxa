@@ -137,6 +137,29 @@
         </button>
       </div>
 
+      <!-- Raw data above collapseAboveRank: the summary grouped by Family or
+           Genus, or None -- every record in the paged table, as on a genus
+           page (ts, 2026-12-08). Stays above the table so the reader can go
+           back to a grouping. -->
+      <div
+        v-if="viewMode === 'expert' && canGroup"
+        role="group"
+        aria-label="Group by"
+        data-testid="biological-associations-group-by"
+        class="mb-4 flex items-center gap-2 text-sm"
+      >
+        <span class="opacity-60">Group by:</span>
+        <button
+          v-for="option in GROUP_BY_OPTIONS"
+          :key="option.value"
+          type="button"
+          class="px-2 py-1 rounded cursor-pointer"
+          :class="groupBy === option.value ? 'bg-secondary text-secondary-content' : 'hover:underline'"
+          :aria-pressed="groupBy === option.value"
+          @click="setGroupBy(option.value)"
+        >{{ option.label }}</button>
+      </div>
+
       <template v-if="viewMode === 'standard'">
         <div
           v-if="standardLoadState === 'loading'"
@@ -177,20 +200,6 @@
            on a page whose taxon is itself the object side (e.g. a host plant page). -->
       <template v-else-if="viewMode === 'advanced'" />
       <template v-else-if="showSummary">
-        <div class="mb-4 flex items-center gap-2 text-sm">
-          <span class="opacity-60">Group by:</span>
-          <button
-            class="px-2 py-1 rounded cursor-pointer"
-            :class="groupBy === 'family' ? 'bg-secondary text-secondary-content' : 'hover:underline'"
-            @click="groupBy = 'family'"
-          >Family</button>
-          <button
-            class="px-2 py-1 rounded cursor-pointer"
-            :class="groupBy === 'genus' ? 'bg-secondary text-secondary-content' : 'hover:underline'"
-            @click="groupBy = 'genus'"
-          >Genus</button>
-        </div>
-
         <template v-if="summaryAsSubjectGroups.length">
           <h3 class="text-sm font-semibold opacity-70 mb-2">As subject — objects by {{ groupBy }}</h3>
           <VTable class="mb-6">
@@ -530,7 +539,8 @@ import {
 import StandardAssociationsTable from './StandardAssociationsTable.vue'
 import AssociationPagination from './AssociationPagination.vue'
 import { advancedScope } from './browserSessionStorage.js'
-import { VIEW_MODES, VIEW_MODE_LABELS, DEFAULT_VIEW_MODE, RAW_PAGE_SIZES, readViewMode, writeViewMode, readRawPerPage, writeRawPerPage } from './viewModePreference.js'
+import { VIEW_MODES, VIEW_MODE_LABELS, DEFAULT_VIEW_MODE, RAW_PAGE_SIZES, readViewMode, writeViewMode, readRawPerPage, writeRawPerPage,
+  RAW_GROUP_BY, RAW_GROUP_BY_LABELS, readRawGroupBy, writeRawGroupBy } from './viewModePreference.js'
 import { copyTableSelection } from './tableClipboard.js'
 import RelationshipFilter from './RelationshipFilter.vue'
 import {
@@ -763,10 +773,16 @@ const standardAsSubject = computed(() => standardReady.value
 const standardAsObject = computed(() => standardReady.value
   ? groupStandardAssociations(standardAsObjectRows.value, 'object', standardTaxa.value.otuById, standardTaxa.value.dwcBySpecimen)
   : [])
-const groupBy = ref('family') // 'family' | 'genus'
+const GROUP_BY_OPTIONS = RAW_GROUP_BY.map(value => ({ value, label: RAW_GROUP_BY_LABELS[value] }))
+// 'family' | 'genus' | 'none'; the saved choice is restored on mount
+// (restoreViewMode), the server render starts with Family.
+const groupBy = ref(RAW_GROUP_BY[0])
 const selectedGroup = ref(null) // { key, count, ids } while drilled into one group
 
-const showSummary = computed(() => (!isFlatRank.value || forcedSummary.value) && !selectedGroup.value)
+// The page groups its records (above collapseAboveRank, no group opened);
+// `groupBy` 'none' then shows them all in the paged table instead.
+const canGroup = computed(() => (!isFlatRank.value || forcedSummary.value) && !selectedGroup.value)
+const showSummary = computed(() => canGroup.value && groupBy.value !== 'none')
 
 function groupRows(rows, side) {
   const groups = new Map()
@@ -1151,6 +1167,7 @@ function refreshExpertRelationships() {
  */
 function restoreViewMode() {
   viewMode.value = readViewMode()
+  groupBy.value = readRawGroupBy()
   rawPer.value = readRawPerPage(props.per)
   pagination.value = { ...pagination.value, per: rawPer.value }
 }
@@ -1670,6 +1687,32 @@ async function fetchLegacyCitations(associationId, requestId) {
     })
   }
   return result
+}
+
+/**
+ * Raw data's Group by: Family and Genus are the summary, built from the index
+ * already in hand; None pages through every record like a genus page (ts,
+ * 2026-12-08). The choice is saved for the browser session, like the view and
+ * the page size (writeRawGroupBy, viewModePreference.js).
+ */
+function setGroupBy(value) {
+  if (groupBy.value === value || !RAW_GROUP_BY.includes(value)) return
+  const fromTable = groupBy.value === 'none'
+  groupBy.value = value
+  writeRawGroupBy(value)
+  if (viewMode.value !== 'expert' || !canGroup.value) return
+  if (value === 'none') {
+    pagination.value = { page: 1, per: rawPer.value, total: 0 }
+    // Loads the index first if it is not in yet, then the page.
+    return loadCurrentView()
+  }
+  if (fromTable && summaryLoaded.value) {
+    // Back to the summary: a page still loading for the table is dropped.
+    ++loadRequestId
+    isLoading.value = false
+    loadError.value = ''
+    rawLoadState.value = 'ready'
+  }
 }
 
 async function showStandardRecords(group) {

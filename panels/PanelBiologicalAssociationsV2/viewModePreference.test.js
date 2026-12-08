@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { DEFAULT_VIEW_MODE, RAW_PAGE_SIZES, VIEW_MODES, VIEW_MODE_LABELS, readRawPerPage, writeRawPerPage, readViewMode,
-  writeViewMode } from './viewModePreference.js'
+import { DEFAULT_VIEW_MODE, RAW_GROUP_BY, RAW_GROUP_BY_LABELS, RAW_PAGE_SIZES, VIEW_MODES, VIEW_MODE_LABELS, readRawGroupBy,
+  readRawPerPage, readViewMode, writeRawGroupBy, writeRawPerPage, writeViewMode } from './viewModePreference.js'
 
 // A stand-in for the browser: one cookie jar and one localStorage, as
 // browserSessionStorage.js reads and writes them.
@@ -93,4 +93,31 @@ test('blocked storage leaves the default in place instead of throwing', () => {
   assert.equal(readViewMode(blocked), 'expert')
   assert.doesNotThrow(() => writeRawPerPage(100, blocked))
   assert.equal(readRawPerPage(50, blocked), 50)
+})
+
+test('Raw data Group by: Family, Genus, None, in that order', () => {
+  assert.deepEqual(RAW_GROUP_BY.map(value => RAW_GROUP_BY_LABELS[value]), ['Family', 'Genus', 'None'])
+})
+
+test('Raw data Group by: Family until the reader picks another, then that one', () => {
+  const browser = fakeBrowser()
+  assert.equal(readRawGroupBy(browser), 'family')
+  writeRawGroupBy('none', browser)
+  assert.equal(readRawGroupBy(browser), 'none')
+  writeRawGroupBy('genus', browser)
+  assert.equal(readRawGroupBy(browser), 'genus')
+})
+
+test('Raw data Group by: kept apart from the view and the page size, gone with the session', () => {
+  const browser = fakeBrowser()
+  writeViewMode('advanced', browser)
+  writeRawPerPage(100, browser)
+  writeRawGroupBy('none', browser)
+  assert.equal(readViewMode(browser), 'advanced')
+  assert.equal(readRawPerPage(50, browser), 100)
+  assert.equal(readRawGroupBy(browser), 'none')
+  writeRawGroupBy('order', browser) // not offered: ignored
+  assert.equal(readRawGroupBy(browser), 'none')
+  browser.document.cookie = ''
+  assert.equal(readRawGroupBy(browser), 'family')
 })

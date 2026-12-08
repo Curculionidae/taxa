@@ -32,14 +32,18 @@
         <div v-show="viewMode === 'advanced'" ref="advancedRowsToolbar" class="flex justify-center" />
         <!-- Raw data's records per page, in the slot where Advanced shows its own. -->
         <div v-if="viewMode === 'expert'" class="flex justify-center">
-          <SelectInput
-            v-if="!showSummary"
-            :model-value="pagination.per"
-            aria-label="Rows per page"
-            @update:model-value="setRawPerPage(Number($event))"
-          >
-            <option v-for="size in RAW_PAGE_SIZES" :key="size" :value="size">{{ size }}</option>
-          </SelectInput>
+          <!-- "per page" after the box, as in Advanced (ts, 2026-12-08). -->
+          <label v-if="!showSummary" class="flex items-center gap-2 text-sm">
+            <SelectInput
+              class="page-size-select"
+              :model-value="pagination.per"
+              aria-label="Rows per page"
+              @update:model-value="setRawPerPage(Number($event))"
+            >
+              <option v-for="size in RAW_PAGE_SIZES" :key="size" :value="size">{{ size }}</option>
+            </SelectInput>
+            <span>per page</span>
+          </label>
         </div>
         <div
           ref="advancedToolbar"
@@ -217,7 +221,9 @@
         @click="clearGroupSelection"
       >&larr; {{ selectedGroup.fromStandard ? 'Back to Field Assistant' : 'Back to summary' }} ({{ selectedGroup.key }})</button>
 
-      <VPagination
+      <!-- AssociationPagination: the package's VPagination plus the last page
+           after the "...", as in Advanced (ts, 2026-12-08). -->
+      <AssociationPagination
         v-if="biologicalAssociations.length"
         class="mb-4"
         v-model="pagination.page"
@@ -412,7 +418,7 @@
         </VTableBody>
       </VTable>
 
-      <VPagination
+      <AssociationPagination
         v-if="biologicalAssociations.length"
         class="mt-4"
         v-model="pagination.page"
@@ -481,6 +487,7 @@ import {
   SPECIES_AND_INFRASPECIES_GROUP
 } from '@/modules/otus/constants'
 import StandardAssociationsTable from './StandardAssociationsTable.vue'
+import AssociationPagination from './AssociationPagination.vue'
 import { advancedScope } from './browserSessionStorage.js'
 import { VIEW_MODES, VIEW_MODE_LABELS, DEFAULT_VIEW_MODE, RAW_PAGE_SIZES, readViewMode, writeViewMode, readRawPerPage, writeRawPerPage } from './viewModePreference.js'
 import { copyTableSelection } from './tableClipboard.js'
@@ -1836,7 +1843,7 @@ async function loadBiologicalAssociations(page = 1) {
   line-height: var(--text-sm--line-height);
 }
 
-/* VPagination marks the current page with `bg-primary`. In the dark theme
+/* VPagination (and AssociationPagination, its copy) marks the current page with `bg-primary`. In the dark theme
    `--tp-primary` is rgb(23,23,23) on a rgb(38,38,38) card -- a contrast of
    1.2:1, so the selected page reads as unselected. `--color-secondary` is the
    accent both themes define for exactly this and stays legible in either. */
@@ -1848,4 +1855,8 @@ async function loadBiologicalAssociations(page = 1) {
 :deep(.tp-pagination button) {
   border-color: color-mix(in oklab, var(--color-base-content) 20%, transparent);
 }
+/* The page-size box: the browser's own arrow 4 px from the right border
+   instead of SelectInput's 12 px (px-3), so it sits closer to the number
+   (ts, 2026-12-08). Same rule in AdvancedAssociationsTable.vue. */
+.page-size-select { padding-right: 0.25rem; }
 </style>

@@ -111,12 +111,13 @@ export function advancedParticipant(row, side, taxa, original = false, classific
   const fullName = value => [value.genus, value.subgenus ? `(${value.subgenus})` : '', value.species].filter(Boolean).join(' ')
   // A name kept as a synonym is not a destination: only the accepted name is a
   // link, and it leads to the OTU that actually carries the records.
-  const speciesNames = [{ name: synonym ? fullName(names) : names.species,
+  const speciesNames = [{ name: synonym ? fullName(names) : names.species, epithet: names.species,
     authorship: showAuthorship ? names.authorship : '', otuId: synonym ? null : participant.otuId }]
   if (synonym) {
     const accepted = advancedParticipant(row, side, taxa, false, classification, showAuthorship, allowUnlinked)
     const acceptedNames = splitAdvancedName(otu.accepted_taxon_name.cached, otu.accepted_taxon_name.cached_author_year)
-    speciesNames.push({ name: fullName(acceptedNames), authorship: showAuthorship ? acceptedNames.authorship : '', otuId: accepted.otuId })
+    speciesNames.push({ name: fullName(acceptedNames), epithet: acceptedNames.species,
+      authorship: showAuthorship ? acceptedNames.authorship : '', otuId: accepted.otuId })
   }
   // Authorship reads as part of a species name. An OTU with no epithet -- a
   // genus, or a tribe or subfamily left here because its family is a different
@@ -131,7 +132,16 @@ export function advancedParticipant(row, side, taxa, original = false, classific
   if (familyLevel) { genusNames.length = 0; speciesNames.length = 0 }
   return { ...participant, speciesNames, genusNames, familyNames,
     genus: genusNames.map(value => [value.name, value.authorship].filter(Boolean).join(' ')).join(' now '),
-    species: speciesNames.map(value => [value.name, value.authorship].filter(Boolean).join(' ')).join(' now ') }
+    species: speciesNames.map(value => [value.name, value.authorship].filter(Boolean).join(' ')).join(' now '),
+    // The Species filter offers binomials, not bare epithets: "sativa" alone
+    // would select Medicago sativa and Avena sativa together (ts, 2026-12-08).
+    // A synonym's entries already read as full names; otherwise the genus as
+    // the Genus column shows it goes in front, without the subgenus.
+    speciesFilter: speciesNames.map(value => [synonym ? value.name : [names.genus, value.name].filter(Boolean).join(' '),
+      value.authorship].filter(Boolean).join(' ')).join(' now '),
+    // ...but its search box looks at the epithet alone, so "sati" finds
+    // Medicago sativa and not Isatis tinctoria (ts, 2026-12-08).
+    speciesSearch: speciesNames.map(value => value.epithet).filter(Boolean).join(' now ') }
 }
 
 export function makeAdvancedRows(rows, taxa, settings, metadata = {}, classification = new Map(), allowUnlinked = false) {
@@ -174,10 +184,22 @@ export function columnValues(row, key) {
   return Array.isArray(value) ? value.length ? value : [''] : [String(value ?? '')]
 }
 
-/** Columns whose filter offers coarser terms than the cell reads. A citation
- * reads "Author, Year:page"; its filter selects the publication. */
-const FILTER_FIELDS = { citations: 'citationFilter' }
+/** Columns whose filter offers other terms than the cell reads. A citation
+ * reads "Author, Year:page"; its filter selects the publication. A species
+ * reads as its epithet; its filter selects the binomial (speciesFilter). */
+const FILTER_FIELDS = { citations: 'citationFilter',
+  'subject.species': 'subject.speciesFilter', 'object.species': 'object.speciesFilter' }
 export function filterValues(row, key) { return columnValues(row, FILTER_FIELDS[key] || key) }
+
+/** Columns whose filter search box matches other text than the term it lists:
+ * the Species filter lists binomials, but its search reads only the epithet. */
+const SEARCH_FIELDS = { 'subject.species': 'subject.speciesSearch', 'object.species': 'object.speciesSearch' }
+/** Map column key -> Map(filter term -> text its search matches), for the
+ * columns in SEARCH_FIELDS. A term missing here is searched by its label. */
+export function filterSearchTexts(rows) {
+  return new Map(Object.entries(SEARCH_FIELDS).map(([key, field]) => [key,
+    new Map(rows.map(row => [filterValues(row, key)[0], columnValues(row, field)[0]]))]))
+}
 
 export function selectedColumnValues(rows, settings, key) {
   return settings.filters[key] ?? [...new Set(rows.flatMap(row => filterValues(row, key)))]
@@ -209,11 +231,13 @@ export function translateNameFilters(before, after, filters, side) {
   for (const field of ['family', 'subfamily', 'tribe', 'genus', 'subgenus', 'species']) {
     const key = `${side}.${field}`
     if (!filters[key]) continue
+    // The terms the filter holds: binomials for the Species column.
+    const term = field === 'species' ? 'speciesFilter' : field
     const values = new Map()
     for (const row of before) {
-      const value = row[side][field]
+      const value = row[side][term]
       if (!values.has(value)) values.set(value, new Set())
-      values.get(value).add(nextById.get(row.id)[side][field])
+      values.get(value).add(nextById.get(row.id)[side][term])
     }
     translated[key] = [...new Set(filters[key].flatMap(value => values.has(value) ? [...values.get(value)] : [value]))]
   }

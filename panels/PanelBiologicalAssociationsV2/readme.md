@@ -290,6 +290,17 @@ the link leads where the data is. Names without a synonym
 are displayed once. Cached synonym results
 from the Field Assistant are reused rather than overwritten when the second side is loaded.
 Active name filters are translated when switching synonyms or authorship.
+The Species filter lists binomials (**Medicago sativa**, **Avena sativa**), not
+the bare epithet the cell shows, so one `sativa` no longer selects every genus
+with that epithet. The value follows the cell: with authorship when **Show
+author / year** is on, and **original now accepted** when original names are
+shown (`speciesFilter` in `advancedAssociations.js`, used through
+`FILTER_FIELDS`). Its search box matches the epithet alone (`speciesSearch`,
+`filterSearchTexts`, an option's `search` text in `AssociationSelectionMenu.vue`):
+**sati** finds Medicago sativa and Pisum sativum, not Isatis tinctoria, and a
+genus name finds nothing there. Sorting still uses the epithet. A Species filter saved in the
+session before this change holds bare epithets and needs **Reset filters and
+sorting** once.
 
 - Each column cycles through ascending, descending and the original alphabetical
   order; the third click restores its neutral button and arrow. A null saved
@@ -356,15 +367,19 @@ Active name filters are translated when switching synonyms or authorship.
   nor the page: since 2026-12-08 (ts) the page buttons show the last page
   after the "...", so "· page 1 of 18" was dropped. Advanced's pages are
   `AssociationPagination.vue`, a copy of the package's `VPagination` (TaxonPages
-  0.8.6) whose only change is that last-page button; the "..." in front of it
+  0.8.6) whose only change is that last-page button; Raw data's page buttons
+  (above and below its table) use it too; the "..." in front of it
   appears only when pages are actually skipped. Compare it with the package's
   file when TaxonPages is updated. The count line sits with
   **Reset filters and sorting** at the right end of the upper pagination row,
   on the same line as the page buttons, and wraps below them on a narrow screen
   (ts, 2026-12-08). In the header, the group row (Subject, Relationship,
   Object, Metadata) and the column row are 4 px + 4 px apart instead of the
-  package's 12 px + 12 px. The centered, unlabelled page-size
-  dropdown offers **50 or 100**; pagination is available above and below. Saved
+  package's 12 px + 12 px. The centered page-size dropdown offers
+  **50 or 100**, followed by the words "per page" next to the box (not in
+  its options; ts, 2026-12-08). The box's arrow sits 4 px from its right
+  border instead of SelectInput's 12 px (`.page-size-select`, same in Raw
+  data), closer to the number; pagination is available above and below. Saved
   200-row settings fall back to 50 and removed authorship columns/filters are
   discarded during normalization.
 - The current page is marked with `--color-secondary`. `VPagination` itself uses
@@ -518,8 +533,8 @@ root included, keep the Family/Genus summary and page only after a group is
 opened. Until then it was `'SpeciesGroup'` with `collapseThreshold: 15`.
 
 Whenever Raw data shows the paged table (a flat page, or a group opened from
-the summary or from the Field Assistant), a **50 / 100** records-per-page
-dropdown sits above it, in the slot where Advanced shows its own
+the summary or from the Field Assistant), a **50 / 100** dropdown followed
+by "per page" sits above it, in the slot where Advanced shows its own
 (`RAW_PAGE_SIZES`, `readRawPerPage()`/`writeRawPerPage()` in
 `viewModePreference.js`, `setRawPerPage()` in the panel). Changing it keeps the
 first visible record in view, like Advanced (records 51–100 at 50 per page are

@@ -66,3 +66,61 @@ test('loadAdvancedMetadata: a caller can ask for more (Raw data, METADATA_CONCUR
   await loadAdvancedMetadata(manyIds, 'tags', api, () => true, new Map(), METADATA_CONCURRENCY)
   assert.equal(state.peak, METADATA_CONCURRENCY)
 })
+
+// ---- Species filter: binomials, not bare epithets (ts, 2026-12-08) ----
+import { filterAdvancedRows, filterValues, translateNameFilters } from './advancedAssociations.js'
+
+function plantOtu(id, cached, author = 'L.') {
+  return { id, name: null, taxon_name_id: id + 1000,
+    taxon_name: { id: id + 1000, nomenclatural_code: 'icn', cached, cached_html: `<i>${cached}</i>`,
+      cached_author_year: author, cached_valid_taxon_name_id: id + 1000 } }
+}
+const sativaTaxa = { otuById: new Map([
+  ['1', plantOtu(1, 'Medicago sativa')], ['2', plantOtu(2, 'Avena sativa')], ['3', plantOtu(3, 'Medicago lupulina')]
+]), dwcBySpecimen: new Map() }
+const sativaRows = [1, 2, 3].map(id => ({ id, object: { type: 'Otu', id, label: '' }, object_otu_id: id }))
+  .map(raw => ({ id: raw.id, object: advancedParticipant(raw, 'object', sativaTaxa), subject: {} }))
+
+test('the Species filter offers the binomial, so one sativa does not select the other', () => {
+  assert.deepEqual(sativaRows.map(row => filterValues(row, 'object.species')),
+    [['Medicago sativa'], ['Avena sativa'], ['Medicago lupulina']])
+  // The cell itself still reads as the epithet beside the Genus column.
+  assert.equal(sativaRows[0].object.species, 'sativa')
+  const settings = { filters: { 'object.species': ['Medicago sativa'] } }
+  assert.deepEqual(filterAdvancedRows(sativaRows, settings).map(row => row.id), [1])
+})
+
+test('the Species filter keeps authorship when it is shown, and synonyms as they read', () => {
+  const current = advancedParticipant(row, 'object', taxa, false, classification, true)
+  assert.equal(current.speciesFilter, 'Lotus dorycnium L.')
+  const original = advancedParticipant(row, 'object', taxa, true, classification, true)
+  assert.equal(original.speciesFilter, 'Dorycnium suffruticosum Vill. now Lotus dorycnium L.')
+})
+
+test('switching to original names carries a selected binomial across', () => {
+  const before = [{ id: 1, object: advancedParticipant(row, 'object', taxa, false, classification) }]
+  const after = [{ id: 1, object: advancedParticipant(row, 'object', taxa, true, classification) }]
+  const filters = translateNameFilters(before, after, { 'object.species': ['Lotus dorycnium'] }, 'object')
+  assert.deepEqual(filters['object.species'], ['Dorycnium suffruticosum now Lotus dorycnium'])
+})
+
+// ---- Species filter search: epithet only (ts, 2026-12-08) ----
+import { filterSearchTexts } from './advancedAssociations.js'
+
+test('the Species search reads the epithet, so sati does not find Isatis tinctoria', () => {
+  const isatisTaxa = { otuById: new Map([['1', plantOtu(1, 'Medicago sativa')], ['2', plantOtu(2, 'Isatis tinctoria')]]),
+    dwcBySpecimen: new Map() }
+  const rows = [1, 2].map(id => ({ id, object: advancedParticipant({ id, object: { type: 'Otu', id, label: '' },
+    object_otu_id: id }, 'object', isatisTaxa, false, new Map(), true), subject: {} }))
+  const texts = filterSearchTexts(rows).get('object.species')
+  assert.equal(texts.get('Medicago sativa L.'), 'sativa')
+  assert.equal(texts.get('Isatis tinctoria L.'), 'tinctoria')
+  const found = [...texts].filter(([, text]) => text.includes('sati')).map(([value]) => value)
+  assert.deepEqual(found, ['Medicago sativa L.'])
+  assert.equal(filterSearchTexts(rows).get('object.genus'), undefined)
+})
+
+test('a synonym is searched by both epithets, without the genera', () => {
+  const original = advancedParticipant(row, 'object', taxa, true, classification, true)
+  assert.equal(original.speciesSearch, 'suffruticosum now dorycnium')
+})

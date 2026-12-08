@@ -7,10 +7,14 @@
         @update:model-value="setColumns" @reset="setColumns(DEFAULT_COLUMNS)" />
     </Teleport>
     <Teleport v-if="rowsToolbar && active" :to="rowsToolbar">
-        <SelectInput :model-value="settings.per" aria-label="Rows per page"
-          @update:model-value="updateSettings({ per: Number($event) })">
-          <option v-for="size in [50, 100]" :key="size" :value="size">{{ size }}</option>
-        </SelectInput>
+        <!-- "per page" after the box, not in its options (ts, 2026-12-08). -->
+        <label class="flex items-center gap-2 text-sm">
+          <SelectInput class="page-size-select" :model-value="settings.per" aria-label="Rows per page"
+            @update:model-value="updateSettings({ per: Number($event) })">
+            <option v-for="size in [50, 100]" :key="size" :value="size">{{ size }}</option>
+          </SelectInput>
+          <span>per page</span>
+        </label>
     </Teleport>
     <p v-if="loading" class="mb-3 text-sm" role="status">Loading {{ loadingLabel }}…</p>
     <p v-if="error" data-testid="advanced-metadata-error" role="alert" class="mb-3 text-sm">
@@ -138,7 +142,7 @@ import AssociationSelectionMenu from './AssociationSelectionMenu.vue'
 import AssociationPagination from './AssociationPagination.vue'
 import NameDisplayInfo from './NameDisplayInfo.vue'
 import { alphabetical } from './groupStandardAssociations.js'
-import { ADVANCED_COLUMNS, DEFAULT_COLUMNS, columnValues, defaultAdvancedSettings, filterAdvancedRows, filterValues,
+import { ADVANCED_COLUMNS, DEFAULT_COLUMNS, columnValues, defaultAdvancedSettings, filterAdvancedRows, filterSearchTexts, filterValues,
   makeAdvancedRows, nextAdvancedSort, normalizeAdvancedSettings, selectedColumnValues, sortAdvancedRows, translateNameFilters } from './advancedAssociations.js'
 import { loadAdvancedMetadata } from './loadAdvancedAssociations.js'
 import { readBrowserSession, writeBrowserSession } from './browserSessionStorage.js'
@@ -188,6 +192,7 @@ const displayRows = computed(() => makeAdvancedRows(props.rows, props.taxa,
 const valuesByColumn = computed(() => new Map(ADVANCED_COLUMNS.map(column => [column.key,
   [...new Set(displayRows.value.flatMap(row => filterValues(row, column.key)))].sort(alphabetical)
 ])))
+const searchTexts = computed(() => filterSearchTexts(displayRows.value))
 const filteredRows = computed(() => sortAdvancedRows(filterAdvancedRows(displayRows.value, settings.value), settings.value.sort))
 // One string, so the line the reader sees is the line a test can assert. The
 // page number is not repeated here: the page buttons show it, and the last page
@@ -284,7 +289,8 @@ function optionsFor(key) {
   // Keep selected terms available even when another column currently excludes
   // them; selections persist meaningfully across species in the same scope.
   const values = new Set([...(valuesByColumn.value.get(key) || []), ...(settings.value.filters[key] || [])])
-  return [...values].sort(alphabetical).map(value => ({ value, label: value || '(Blank)' }))
+  const search = searchTexts.value.get(key)
+  return [...values].sort(alphabetical).map(value => ({ value, label: value || '(Blank)', search: search?.get(value) }))
 }
 function nameCopyText(row, column) {
   const participant = row[column.side]
@@ -422,4 +428,8 @@ onBeforeUnmount(() => { disposed = true; ++imageRequest; document.removeEventLis
 :deep(.tp-pagination button) {
   border-color: color-mix(in oklab, var(--color-base-content) 20%, transparent);
 }
+/* The page-size box: the browser's own arrow 4 px from the right border
+   instead of SelectInput's 12 px (px-3), so it sits closer to the number
+   (ts, 2026-12-08). Same rule in PanelBiologicalAssociationsV2.vue. */
+.page-size-select { padding-right: 0.25rem; }
 </style>

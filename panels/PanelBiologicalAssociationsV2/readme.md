@@ -197,7 +197,15 @@ For higher-rank Field Assistant pages, two directional
 All server pages are collected locally and only then published to Field Assistant.
 There is no progressive table update and no automatic visible-row enrichment.
 `/otus?otu_id[]=...` with `extend[]=taxon_name` is requested only for the unique
-OTUs needed to define the final Field Assistant groups, in bounded batches. The
+OTUs needed to define the final Field Assistant groups, in bounded batches.
+Specimens on the opposite side get their locality and family from their OTU's
+`/otus/:id/inventory/dwc.json`, `DWC_CONCURRENCY` (6) inventories at once as a
+pool. Measured 2026-12-06 on Plantae (OTU 1360916, 2882 records, 296
+inventories; cache off, 3 interleaved rounds): 2 at once 46.6 s for the
+inventories, 4 (before 2026-12) 23.6 s, 6 15.5 s, 8 11.7-23.7 s with one
+request stalling 5.5 s; the median request stayed ~0.30 s up to 6. A weevil
+page needs few: its opposite side is mostly plant OTUs, not specimens
+(Curculionoidea: one inventory). The
 complete, coordinatified Basic index remains available to Raw data where exact
 full-scope behavior is required. Raw data reads that index at the summary page
 size together with the same two directional requests the Field Assistant makes, all three in
@@ -439,6 +447,39 @@ round trip that made a click take a second to become visible.
 there is nothing to cover: the first build of the view. A retry from the warning
 line reloads with rows already on screen and leaves the card uncovered,
 announcing itself through `advancedLoadState` and the inline loading line.
+
+## Request pool and concurrency limits (speed-up from PR #1)
+
+Re-applied 2026-12-08 (ts) after the panel was restored to 53adbce: the loader
+layer of PR #1 "Speed improvement" (commits afd646d and 06c72a7, merged as
+723389f), unchanged. Its Raw data column-filter part is not included, because
+Raw data has no column filters in this state.
+
+- Batched loads run as a **pool** (`concurrency.js`, `mapWithConcurrency()`)
+  instead of in rounds: a new request starts as soon as any one finishes, so a
+  slow request no longer holds back the ones queued behind it. Results keep
+  the input order; a change of taxon or view stops the pool (null, like every
+  other loader here); after a failed request no new one starts. Used by
+  `fetchRowsInBatches()` (and so `loadOtusByIds()`, 3 at once),
+  `loadAdvancedMetadata()` and the Field Assistant's inventories.
+- Field Assistant inventories: 6 at once (`DWC_CONCURRENCY`), see "API calls".
+- Advanced metadata: 2 batches of 100 ids per kind
+  (`DEFAULT_METADATA_CONCURRENCY`), the same peak load as before. Advanced
+  loads up to five kinds at once (tags, attributes, depictions, areas,
+  citations); 4 each would put 20 requests in flight, past the ~12 the shared
+  server takes without slowing down. `METADATA_CONCURRENCY` (4) is meant for
+  Raw data column filters only.
+- Also in the loader, unused until Raw data has column filters again:
+  `loadSpecimenDwc()`, which asks `/dwc_occurrences` for exactly the specimens
+  an index refers to, 50 ids a request (`SPECIMEN_DWC_BATCH_SIZE`; the server
+  resets the HTTP/2 connection for a URL of ~6.4 KB, 100 ids, and every other
+  request in flight fails with it), 3 at once (`SPECIMEN_DWC_CONCURRENCY`). On
+  Curculionoidea that was 16 requests instead of 297 per-OTU inventories.
+  `familiesByName()`/`withFamilyByName()` are the Field Assistant's family
+  fallback by name, shared with it.
+
+Do not raise these limits for the second or so they would gain on a shared
+server; fewer requests is the lever that matters.
 
 ## Configuration
 

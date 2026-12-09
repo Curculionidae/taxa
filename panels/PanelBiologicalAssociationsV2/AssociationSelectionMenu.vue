@@ -62,8 +62,10 @@ const menuId = `association-selection-${useId()}`
 // A draft selection must survive a wheel tick: keep the menu anchored while
 // the table scrolls instead of dismissing it (Apply/Cancel/Escape/outside click).
 const { trigger, overlay, position } = useAnchoredPopover(open, close, 'end', false)
+// An option may carry its own search text (Species: the epithet only, while the
+// label is the binomial); otherwise the search reads the label.
 const displayed = computed(() => props.options.filter(option =>
-  (option.label || '(Blank)').toLowerCase().includes(search.value.trim().toLowerCase())))
+  (option.search || option.label || '(Blank)').toLowerCase().includes(search.value.trim().toLowerCase())))
 const allSelected = computed(() => displayed.value.length > 0
   && displayed.value.every(option => draft.value.includes(option.value)))
 const someSelected = computed(() => !allSelected.value

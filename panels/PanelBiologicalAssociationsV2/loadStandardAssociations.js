@@ -1,4 +1,5 @@
 import { displayFamily, hasTaxonName, resolveSpecimenRef, specimenKey } from './makeBiologicalAssociation.js'
+import { mapWithConcurrency } from './concurrency.js'
 
 const PAGE_SIZE = 250
 const BATCH_SIZE = 100
@@ -60,6 +61,17 @@ function headerNumber(headers, names) {
   return null
 }
 
+/** The end of the issue validateAssociationPage reports for rows the server
+ * repeated within a page. Harmless: `otu_query[coordinatify]` returns an
+ * association once per OTU it reaches, and the copies are dropped. Callers
+ * that only care about a complete list (the download) skip it. */
+export const REPEATED_RECORDS_ISSUE = 'repeated record(s) were removed from a page.'
+
+/** True for an issue that costs no records (REPEATED_RECORDS_ISSUE). */
+export function isHarmlessIndexIssue(issue) {
+  return String(issue).endsWith(REPEATED_RECORDS_ISSUE)
+}
+
 /**
  * Validate one paginated TaxonWorks response before it enters a collection.
  * The endpoint is allowed to omit pagination headers for legacy list shapes,
@@ -102,7 +114,7 @@ export function validateAssociationPage(response, page = null, rowKey = row => r
     data.push(row)
   }
   if (data.length !== raw.length) {
-    issues.push(`${raw.length - data.length} repeated record(s) were removed from a page.`)
+    issues.push(`${raw.length - data.length} ${REPEATED_RECORDS_ISSUE}`)
   }
 
   // A header that contradicts the payload or the other headers is dropped and
@@ -356,21 +368,155 @@ export function splitAssociationsByDirection(rows, subjectIds, objectIds, scope 
  * every ancestor of a page) pass 3; the default stays serial.
  */
 export async function fetchRowsInBatches(ids, makeRequest, isCurrent = () => true, rowKey = row => row.id,
-  concurrency = 1) {
+  concurrency = 1, batchSize = BATCH_SIZE) {
   const batches = []
-  for (let offset = 0; offset < ids.length; offset += BATCH_SIZE) {
-    batches.push(ids.slice(offset, offset + BATCH_SIZE))
+  for (let offset = 0; offset < ids.length; offset += batchSize) {
+    batches.push(ids.slice(offset, offset + batchSize))
   }
-  const inFlight = Math.max(1, Math.min(concurrency, batches.length))
-  const rows = []
-  for (let offset = 0; offset < batches.length && isCurrent(); offset += inFlight) {
-    const results = await Promise.all(batches.slice(offset, offset + inFlight).map(batch =>
-      fetchAllAssociationPages((page, per) => makeRequest(batch, page, per), isCurrent, rowKey)
-    ))
-    if (results.some(result => !result)) return null
-    for (const result of results) rows.push(...result)
+  // A pool (concurrency.js): a slow batch no longer holds back the ones
+  // queued behind it, as the rounds before 2026-12 did.
+  const results = await mapWithConcurrency(batches, concurrency, batch =>
+    fetchAllAssociationPages((page, per) => makeRequest(batch, page, per), isCurrent, rowKey), isCurrent)
+  if (!results || results.some(result => !result)) return null
+  return isCurrent() ? results.flat() : null
+}
+
+/**
+ * Map<scientificName, Set<family>> over DwC records that carry both. FO DwC
+ * records can omit family even when records of the very same scientific name
+ * contain it; withFamilyByName fills it from here. Shared by the Field
+ * Assistant (loadStandardTaxa, over one OTU's inventory) and the download
+ * (loadSpecimenDwc, over the index's specimens plus every record already
+ * loaded), so both read a specimen's family the same way.
+ */
+export function familiesByName(records) {
+  const byName = new Map()
+  for (const record of records) {
+    if (!record?.scientificName || !record.family) continue
+    const name = record.scientificName.trim()
+    if (!byName.has(name)) byName.set(name, new Set())
+    byName.get(name).add(record.family)
   }
-  return isCurrent() ? rows : null
+  return byName
+}
+
+/** The record, its family filled in when it has none and every other record
+ * of its scientific name agrees on one (a copy; the record is not changed). */
+export function withFamilyByName(record, byName) {
+  if (record.family) return record
+  const families = byName.get(record.scientificName?.trim())
+  return { ...record, family: families?.size === 1 ? [...families][0] : null }
+}
+
+/** Batches of specimen DwC requests in flight at once. Runs beside the
+ * distribution and citation batches; see METADATA_CONCURRENCY in
+ * loadAdvancedAssociations.js for the measurement behind both limits. */
+export const SPECIMEN_DWC_CONCURRENCY = 3
+
+/**
+ * Specimen ids per `/dwc_occurrences` request. The subquery parameter is
+ * long (`collection_object_query[collection_object_id][]`, ~64 bytes a
+ * seven-digit id), and sfg.taxonworks.org refuses a URL of ~6.4 KB (100 ids)
+ * by resetting the HTTP/2 connection -- which fails every other request in
+ * flight on it too. 4.8 KB (75 ids) passed; 50 ids is 3.2 KB, the same length
+ * as a 100-id /citations batch (tested 2026-12-05).
+ */
+export const SPECIMEN_DWC_BATCH_SIZE = 50
+
+/**
+ * The DwC record of every specimen the index rows refer to -- a
+ * CollectionObject or FieldOccurrence participant, or one an AnatomicalPart
+ * wraps (resolveSpecimenRef) -- as Map<specimenKey, record>.
+ *
+ * Asks `/dwc_occurrences` for exactly those specimens, SPECIMEN_DWC_BATCH_SIZE
+ * ids a request, instead of each OTU's whole `/otus/:id/inventory/dwc.json`:
+ * on Curculionoidea 16 requests for 778 specimens instead of 297 inventories, which
+ * took ~20-30 s (2026-12). The records are the same DwcOccurrence rows the
+ * inventory returns. A missing family is filled the way the Field Assistant
+ * does it (withFamilyByName), from the records of the same name among these
+ * specimens and every known record: the family decides whether a one-word
+ * name is a family or a genus (advancedParticipant).
+ *
+ * Used by the panel's download button (2026-12-08). It was written for Raw
+ * data's column filters (PR #1), which the revert to 53adbce removed.
+ *
+ * `known` (Map<specimenKey, record>): records already in hand -- the Field
+ * Assistant's and Advanced's, or an earlier partial download; those specimens
+ * are not asked for again. Only this direction is shared: the Field Assistant
+ * needs each OTU's whole inventory (family fallback by name), which these
+ * batches cannot stand in for.
+ *
+ * Every record a response returns has to be one of the specimens asked for
+ * (type and id). A server that ignored the id filter would otherwise page
+ * through every DwC record of the project and hand them out as these
+ * specimens'; the check stops at the first foreign record and fails the batch.
+ *
+ * A failed batch does not fail the load: its specimens stay without a record
+ * and `onError(error)` is told (the download then reports the gap and keeps
+ * the records that did arrive for its next try). Returns null only once the
+ * caller is no longer current.
+ */
+/** Throws when a /dwc_occurrences page holds a record that is not one of the
+ * `ids` of `type` it was asked for (see loadSpecimenDwc). */
+export function assertRequestedSpecimens(records, type, ids) {
+  if (!Array.isArray(records)) return
+  const wanted = new Set(ids.map(String))
+  const foreign = records.find(record => record?.dwc_occurrence_object_type !== type
+    || !wanted.has(String(record?.dwc_occurrence_object_id)))
+  if (foreign) {
+    throw new Error(`/dwc_occurrences returned a record that was not asked for (${
+      foreign?.dwc_occurrence_object_type} ${foreign?.dwc_occurrence_object_id})`)
+  }
+}
+
+export async function loadSpecimenDwc(rows, api, isCurrent = () => true, { known = new Map(), onError = () => {} } = {}) {
+  const dwcBySpecimen = new Map()
+  const idsByType = { CollectionObject: new Set(), FieldOccurrence: new Set() }
+  for (const row of rows) {
+    for (const side of ['subject', 'object']) {
+      const entity = row[side] || {}
+      const specimen = resolveSpecimenRef({ base_class: entity.type, id: entity.id, object_label: entity.label })
+      if (!specimen || !idsByType[specimen.type]) continue
+      const key = specimenKey(specimen)
+      if (known.has(key)) dwcBySpecimen.set(key, known.get(key))
+      else idsByType[specimen.type].add(String(specimen.id))
+    }
+  }
+  const param = {
+    CollectionObject: 'collection_object_query[collection_object_id][]',
+    FieldOccurrence: 'field_occurrence_query[field_occurrence_id][]'
+  }
+  // Both types in one pool, so field occurrences do not wait for the last
+  // collection-object batch.
+  const batches = []
+  for (const [type, ids] of Object.entries(idsByType)) {
+    const list = [...ids]
+    for (let offset = 0; offset < list.length; offset += SPECIMEN_DWC_BATCH_SIZE) {
+      batches.push({ type, ids: list.slice(offset, offset + SPECIMEN_DWC_BATCH_SIZE) })
+    }
+  }
+  const results = await mapWithConcurrency(batches, SPECIMEN_DWC_CONCURRENCY, async ({ type, ids }) => {
+    try {
+      const records = await fetchRowsInBatches(ids, async (batch, page, per) => {
+        const query = new URLSearchParams()
+        batch.forEach(id => query.append(param[type], id))
+        const response = await api.get('/dwc_occurrences?' + query, { params: { page, per } })
+        assertRequestedSpecimens(response?.data, type, batch)
+        return response
+      }, isCurrent, row => row.id, 1, SPECIMEN_DWC_BATCH_SIZE)
+      return records ?? []
+    } catch (error) {
+      if (isCurrent()) onError(error)
+      return []
+    }
+  }, isCurrent)
+  if (!results || !isCurrent()) return null
+  for (const record of results.flat()) {
+    dwcBySpecimen.set(specimenKey({ type: record.dwc_occurrence_object_type, id: record.dwc_occurrence_object_id }), record)
+  }
+  const families = familiesByName([...dwcBySpecimen.values(), ...known.values()])
+  for (const [key, record] of dwcBySpecimen) dwcBySpecimen.set(key, withFamilyByName(record, families))
+  return dwcBySpecimen
 }
 
 export async function loadOtusByIds(ids, api, isCurrent = () => true, concurrency = 1) {
@@ -616,6 +762,13 @@ export async function resolveAcceptedNames(otuById, otuIds, api, isCurrent = () 
   return otuById
 }
 
+/** `/otus/:id/inventory/dwc.json` requests in flight at once (Field
+ * Assistant, the only caller of loadStandardTaxa). Measured 2026-12-06 on
+ * Plantae, 296 inventories (readme.md, Field Assistant loading): 4 took
+ * 23.6 s, 6 15.5 s with the median request unchanged at ~0.30 s, 8 was
+ * erratic (11.7-23.7 s, one request 5.5 s). Keep 6. */
+export const DWC_CONCURRENCY = 6
+
 export async function loadStandardTaxa(asSubject, asObject, api, fetchDwcForOtu, isCurrent = () => true, cachedOtus = new Map()) {
   const participants = [
     ...asSubject.map(row => ({ row, side: 'object' })),
@@ -647,29 +800,21 @@ export async function loadStandardTaxa(asSubject, asObject, api, fetchDwcForOtu,
 
   const dwcBySpecimen = new Map()
   const specimenGroups = [...specimensByOtu]
-  // At most four independent inventory requests at once.
-  for (let offset = 0; offset < specimenGroups.length && isCurrent(); offset += 4) {
-    await Promise.all(specimenGroups.slice(offset, offset + 4).map(async ([otuId, specimens]) => {
-      const records = await fetchDwcForOtu(otuId)
-      if (!isCurrent()) return
-      // FO DwC records can omit family even when records of the very same
-      // scientific name in this inventory contain it. Match the full name,
-      // not just the inventory's OTU: higher-rank inventories include descendants.
-      const familiesByName = new Map()
-      for (const record of records) {
-        if (!record.scientificName || !record.family) continue
-        const name = record.scientificName.trim()
-        if (!familiesByName.has(name)) familiesByName.set(name, new Set())
-        familiesByName.get(name).add(record.family)
-      }
-      for (const record of records) {
-        const key = specimenKey({ type: record.dwc_occurrence_object_type, id: record.dwc_occurrence_object_id })
-        if (!specimens.has(key)) continue
-        const families = familiesByName.get(record.scientificName?.trim())
-        const family = record.family || (families?.size === 1 ? [...families][0] : null)
-        dwcBySpecimen.set(key, { ...record, family })
-      }
-    }))
-  }
+  // At most DWC_CONCURRENCY inventory requests at once, as a pool: rounds of
+  // four until 2026-12 let one slow inventory hold back the next three.
+  const done = await mapWithConcurrency(specimenGroups, DWC_CONCURRENCY, async ([otuId, specimens]) => {
+    const records = await fetchDwcForOtu(otuId)
+    if (!isCurrent()) return
+    // FO DwC records can omit family even when records of the very same
+    // scientific name in this inventory contain it. Match the full name,
+    // not just the inventory's OTU: higher-rank inventories include descendants.
+    const families = familiesByName(records)
+    for (const record of records) {
+      const key = specimenKey({ type: record.dwc_occurrence_object_type, id: record.dwc_occurrence_object_id })
+      if (!specimens.has(key)) continue
+      dwcBySpecimen.set(key, withFamilyByName(record, families))
+    }
+  }, isCurrent)
+  if (!done) return null
   return isCurrent() ? { otuById, dwcBySpecimen } : null
 }

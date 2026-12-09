@@ -18,8 +18,9 @@ Put this directory (PanelBiologicalAssociationsV2) into the panels folder on the
 
 ## Field Assistant, Advanced and Raw data views
 
-By default the panel opens in the **Field Assistant** on every taxonomic rank. The buttons at
-the upper left select **Field Assistant**, **Advanced**, and **Raw data**. Raw data
+By default the panel opens in **Raw data** on every taxonomic rank (`DEFAULT_VIEW_MODE` in
+`viewModePreference.js`). The buttons at
+the upper left select, in this order, **Raw data**, **Advanced** and **Field Assistant**. Raw data
 preserves the original detailed table, family/genus summaries, citations, images
 and specimen modals.
 
@@ -29,11 +30,11 @@ and validated by the shared browser-session cookie, so it is not scoped to one
 rank or target group, and it expires with the browser session. Someone
 comparing several taxa in Advanced therefore keeps Advanced. The view is
 restored on mount rather than in the initial state, because the server renders
-this panel too and has no storage to read; both renders start in the Field
-Assistant, and the restored view is in place before the first request. A
+this panel too and has no storage to read; both renders start in Raw data,
+and the restored view is in place before the first request. A
 Records drilldown into Raw data is a round trip with its own back button and
 does not overwrite the saved view; only the three buttons do. A stored view
-this panel no longer has falls back to the Field Assistant.
+this panel no longer has falls back to Raw data.
 
 > In code the first view is still called `standard`: `viewMode === 'standard'`,
 > `StandardAssociationsTable.vue`, `standardEvidence.js`. Only its label changed.
@@ -196,7 +197,15 @@ For higher-rank Field Assistant pages, two directional
 All server pages are collected locally and only then published to Field Assistant.
 There is no progressive table update and no automatic visible-row enrichment.
 `/otus?otu_id[]=...` with `extend[]=taxon_name` is requested only for the unique
-OTUs needed to define the final Field Assistant groups, in bounded batches. The
+OTUs needed to define the final Field Assistant groups, in bounded batches.
+Specimens on the opposite side get their locality and family from their OTU's
+`/otus/:id/inventory/dwc.json`, `DWC_CONCURRENCY` (6) inventories at once as a
+pool. Measured 2026-12-06 on Plantae (OTU 1360916, 2882 records, 296
+inventories; cache off, 3 interleaved rounds): 2 at once 46.6 s for the
+inventories, 4 (before 2026-12) 23.6 s, 6 15.5 s, 8 11.7-23.7 s with one
+request stalling 5.5 s; the median request stayed ~0.30 s up to 6. A weevil
+page needs few: its opposite side is mostly plant OTUs, not specimens
+(Curculionoidea: one inventory). The
 complete, coordinatified Basic index remains available to Raw data where exact
 full-scope behavior is required. Raw data reads that index at the summary page
 size together with the same two directional requests the Field Assistant makes, all three in
@@ -281,6 +290,19 @@ the link leads where the data is. Names without a synonym
 are displayed once. Cached synonym results
 from the Field Assistant are reused rather than overwritten when the second side is loaded.
 Active name filters are translated when switching synonyms or authorship.
+The Species filter lists binomials (**Medicago sativa**, **Avena sativa**), not
+the bare epithet the cell shows, so one `sativa` no longer selects every genus
+with that epithet. The value follows the cell: with authorship when **Show
+author / year** is on, and **original now accepted** when original names are
+shown (`speciesFilter` in `advancedAssociations.js`, used through
+`FILTER_FIELDS`). Its search box matches the epithet alone (`speciesSearch`,
+`filterSearchTexts`, an option's `search` text in `AssociationSelectionMenu.vue`):
+**sati** finds Medicago sativa and Pisum sativum, not Isatis tinctoria, and a
+genus name finds nothing there. Sorting still uses the epithet. A Species
+filter saved in the session before this change held bare epithets, which match
+no row now; saved settings carry `filterVersion` (`ADVANCED_FILTER_VERSION`, 2),
+and Species filters from settings without it are dropped on reading, every
+other setting kept.
 
 - Each column cycles through ascending, descending and the original alphabetical
   order; the third click restores its neutral button and arrow. A null saved
@@ -343,8 +365,23 @@ Active name filters are translated when switching synonyms or authorship.
   page 1, because their first hit is what was asked for; switching a column,
   author / year or original names on leaves the reader where they were; a new page size keeps the first visible
   record in view, so 51–100 at 50 per page becomes page 2 at 100 per page. The
-  count line names the records and the page, not the row range. The centered, unlabelled page-size
-  dropdown offers **50 or 100**; pagination is available above and below. Saved
+  count line names the records ("895 of 895 records"), neither the row range
+  nor the page: since 2026-12-08 (ts) the page buttons show the last page
+  after the "...", so "· page 1 of 18" was dropped. Advanced's pages are
+  `AssociationPagination.vue`, a copy of the package's `VPagination` (TaxonPages
+  0.8.6) whose only change is that last-page button; Raw data's page buttons
+  (above and below its table) use it too; the "..." in front of it
+  appears only when pages are actually skipped. Compare it with the package's
+  file when TaxonPages is updated. The count line sits with
+  **Reset filters and sorting** at the right end of the upper pagination row,
+  on the same line as the page buttons, and wraps below them on a narrow screen
+  (ts, 2026-12-08). In the header, the group row (Subject, Relationship,
+  Object, Metadata) and the column row are 4 px + 4 px apart instead of the
+  package's 12 px + 12 px. The centered page-size dropdown offers
+  **50 or 100**, followed by the words "per page" next to the box (not in
+  its options; ts, 2026-12-08). The box's arrow sits 4 px from its right
+  border instead of SelectInput's 12 px (`.page-size-select`, same in Raw
+  data), closer to the number; pagination is available above and below. Saved
   200-row settings fall back to 50 and removed authorship columns/filters are
   discarded during normalization.
 - The current page is marked with `--color-secondary`. `VPagination` itself uses
@@ -358,10 +395,19 @@ Active name filters are translated when switching synonyms or authorship.
   changes, so they retain their own settings. Unknown groups are isolated to
   their taxon page. The existing browser-session cookie validates these settings;
   without it the defaults apply. Browser session restoration may restore cookies.
-- Copying specimen cells writes the name followed by **(FieldOccurrence)** or
-  **(CollectionObject)**, omitting the info button. Header sort/filter controls
-  are omitted from copied tables. The shared copy handler supplies both TSV and
-  escaped HTML for spreadsheet paste; Raw data uses the same specimen suffix.
+- Copying a selection adds a **Record type** column right after every Species
+  cell (Advanced) and every Label cell (Raw data), and after their headers. It
+  holds **CollectionObject** or **FieldOccurrence**, and stays empty but present
+  for a record without a specimen, so the columns line up in a spreadsheet; the
+  name itself is copied without a suffix and without the info button (ts,
+  2026-12-08; before, the type was appended to the name as "(CollectionObject)").
+  The cell marks it with `data-copy-extra`, which `tableClipboard.js` turns into
+  one more cell. A Raw Label copies as it reads, "now" and the accepted name
+  included. The extra column is for copies of rows: a selection within a
+  single cell gets none, and if it touches nothing marked `data-copy-text` or
+  `data-copy-ignore` (a few words of a Raw Label, say) the browser copies it
+  as usual. Header sort/filter controls are omitted from copied tables. The
+  shared copy handler supplies both TSV and escaped HTML for spreadsheet paste.
 
 Advanced is loaded as a separate asynchronous component. It reads the whole
 taxon from `/biological_associations/basic` — the same cheap, precomputed index
@@ -439,6 +485,163 @@ there is nothing to cover: the first build of the view. A retry from the warning
 line reloads with rows already on screen and leaves the card uncovered,
 announcing itself through `advancedLoadState` and the inline loading line.
 
+## Download (all data, any view)
+
+ts, 2026-12-08. A button with the download icon sits on the right of the panel
+heading "Biological associations (N)". It saves every biological association
+of the taxon as one tab-separated file, `biological_associations_<taxon>_<date>.tsv`
+(UTF-8 with byte order mark, so Excel keeps umlauts), whichever view is open
+and regardless of Advanced's filters or the relationship dropdown. The scope
+is the taxon with everything below it, coordinatified (`downloadScopeParams()`:
+`otu_query[taxon_name_id][]` + `otu_query[descendants]`), on every rank: a
+species page's file holds its subspecies too (ts, 2026-12-08; Advanced on a
+species page reads that OTU's own records only). An OTU page without a
+TaxonName falls back to that OTU. Capped like Advanced at `ADVANCED_MAX_ROWS`.
+
+Nothing loads until the button is pressed, so the panel's own loading is
+unchanged. On a press the panel reuses what it already holds and loads the
+rest; the spinner replaces the icon meanwhile. A short line left of the button
+says what went wrong, with a Retry ("The download could not be prepared.",
+"Some specimen records could not be loaded."); the tooltip says it too. When
+the index itself was odd, the file is still saved and the line says so in
+amber ("The file holds the first 10000 records only.", "The file may be
+incomplete: ..."). Repeated rows, which coordinatify produces routinely, are
+dropped without a word (`isHarmlessIndexIssue`).
+
+1. Index rows, names and classification: Advanced's if it has loaded exactly
+   this scope (above species rank) and nothing in it is missing
+   (`advancedRowsComplete`: no index issue beyond repeated rows, no failed
+   taxonomy), otherwise the same requests Advanced makes (`/biological_associations/basic`,
+   `/otus`, the parent-chain walk), kept apart from Advanced's own state.
+2. Annotations: `loadAdvancedMetadata` for citations, asserted distributions,
+   depictions, tags and data attributes, two kinds at a time; kinds the
+   Advanced table already loaded for the same rows are taken from it
+   (`defineExpose({ metadata })`).
+3. Specimens: `loadSpecimenDwc` (`/dwc_occurrences`, 50 ids a request, 3 in
+   flight) for every CollectionObject/FieldOccurrence, skipping records the
+   Field Assistant or Advanced already hold. About seven requests in flight in
+   all, below the limits in the next section. Annotations and specimens are
+   awaited together (`Promise.allSettled`), so a failure on one side does not
+   leave the other running unobserved.
+
+A second press on the same taxon reuses everything and makes no request. After
+a failure, what did arrive (annotation kinds, specimen records) is kept, and
+the next press asks only for the rest. After a press whose index had a warning,
+the next press reads the index again (and with it the annotations, which are
+per record); specimen records already in hand are kept. The row cap is the
+exception: reading again would stop at the same row, so that index is reused.
+
+A file is only saved complete (ts, 2026-12-09): if any specimen's DwC record
+cannot be loaded, no file is written and the line beside the button offers a
+Retry, rather than a file with holes in its locality, date and collector
+columns. The same holds for annotations.
+
+A download belongs to the taxon it was started for (ts, 2026-12-09). It
+carries on when the reader moves to another taxon or leaves the panel, and its
+file is saved when it is ready, named after that taxon; scope and file name
+are read when the button is pressed. The button spins only on that taxon's
+page, so another taxon can be downloaded meanwhile. A failure of a download
+for a taxon no longer on screen shows no message (it would sit beside another
+taxon's button). The
+columns (`associationExport.js`, tested in `associationExport.test.js`): the
+TaxonWorks association ID; for Subject and Object the current name with
+authorship, the name as recorded (the synonym the record was entered under,
+else the current name), family, subfamily, tribe, genus, subgenus, species
+epithet, authorship, anatomical part, record type and ID, OTU ID, and the
+specimen's catalog number, country, state/province, county, locality,
+latitude, longitude, date, collector and determiner from its DwC record; then
+relationship, citations, full references, citation notes (collector or
+determiner names the index files as citations), asserted distributions
+("(absent)" marked), depictions (Present/Absent), tags and data attributes
+("name: value"). Several values in one cell are separated by "; ". Cells are
+written so a spreadsheet cannot misread them (`tsvCell`): text starting with
+= + - @ gets a leading `'` (numbers such as -33.5 stay numbers), and a cell
+holding `"` is quoted with the quote doubled, which `read.delim()` and
+`readr::read_tsv()` read back as one value. Uses
+TaxonPages' own `downloadFile` (`@/utils`) and its download button look
+(`IconDownload`, `IconSpinner`, as in the DwC filter). Checked with a mock
+(project files `ba-panel/fulldownloadcheck.mjs`), not yet live.
+
+## View switches (ts, 2026-12-08)
+
+Switching between Raw data, Field Assistant and Advanced no longer re-reads
+what another view already has:
+
+- **One index read per taxon** (`indexRequestCache.js`): every
+  `/biological_associations/basic` request goes through `indexApi`, a
+  memoised `makeAPIRequest.get` keyed by path and parameters (`extend[]` left
+  out; `/basic` never reads it, TaxonWorks 0.68.0 basic.json.jbuilder). Raw
+  data's summary reads the combined `otu_query` index and the two directional
+  ones; the Field Assistant (above species) then takes the directional ones
+  and Advanced (above species) the combined one from memory, and the download
+  as well. Cleared on a change of taxon and by every Retry, so a retry asks
+  TaxonWorks again. A failed request is not kept.
+- **OTUs shared**: Advanced starts from the OTUs the summary or Field
+  Assistant loaded (and the other way round, `knownOtus()`); only missing ones
+  go to `/otus`, and `resolveAcceptedNames` completes accepted names as before.
+- **Raw data pages kept**: the last 30 pages shown (`rawPageCache`, key =
+  page, page size, relationship selection, opened group, excluded-records
+  flag) come back without a request or spinner, and Raw data returns to the
+  page it was left on after a visit to another view (not for a drilled-down
+  group; a new relationship selection starts at page 1 again). A page whose
+  optional parts fell back to less (a specimen inventory, families, accepted
+  names, image sources or OTU links whose own requests failed) is shown but
+  not kept. An OTU-link lookup another panel started and that fails is not
+  noticed: `_shared/otuLink.js` is left unchanged on purpose (ts, 2026-12-09),
+  so that rare page may stay in memory with fallback names until a Retry or a
+  change of taxon. Every Retry empties the store, so a gap is not served
+  again from memory.
+- **Field Assistant and Raw data keep their own rows**: the Field Assistant
+  stores its index in `standardAsSubjectRows`/`standardAsObjectRows` and
+  `standardHasExcluded`. Until 2026-12-08 it wrote over Raw data's
+  `summaryAs*Rows` and `hasExcludedAssociations`; above species rank those come
+  from other indexes (the directional pair), so a Field Assistant visit changed
+  Raw data's relationship list and its paging by id on genus pages. A drilldown
+  out of the Field Assistant pages by the Field Assistant's rows; the Raw data
+  button leaves such a drilldown for Raw data's own records.
+
+Mock check (project files `ba-panel/viewswitchcheck.mjs`, genus page, 120
+records), requests per step before → after: Raw page 2 → Advanced 5 → 3 (only
+its citations), → Field Assistant 2 → 0, → back to Raw data 5 → 0 (and on
+page 2 instead of page 1), → page 1 again 5 → 0. Not yet measured live.
+
+## Request pool and concurrency limits (speed-up from PR #1)
+
+Re-applied 2026-12-08 (ts) after the panel was restored to 53adbce: the loader
+layer of PR #1 "Speed improvement" (commits afd646d and 06c72a7, merged as
+723389f), unchanged. Its Raw data column-filter part is not included, because
+Raw data has no column filters in this state.
+
+- Batched loads run as a **pool** (`concurrency.js`, `mapWithConcurrency()`)
+  instead of in rounds: a new request starts as soon as any one finishes, so a
+  slow request no longer holds back the ones queued behind it. Results keep
+  the input order; a change of taxon or view stops the pool (null, like every
+  other loader here); after a failed request no new one starts. Used by
+  `fetchRowsInBatches()` (and so `loadOtusByIds()`, 3 at once),
+  `loadAdvancedMetadata()` and the Field Assistant's inventories.
+- Field Assistant inventories: 6 at once (`DWC_CONCURRENCY`), see "API calls".
+- Advanced metadata: 2 batches of 100 ids per kind
+  (`DEFAULT_METADATA_CONCURRENCY`), the same peak load as before. Advanced
+  loads up to five kinds at once (tags, attributes, depictions, areas,
+  citations); 4 each would put 20 requests in flight, past the ~12 the shared
+  server takes without slowing down. `METADATA_CONCURRENCY` (4) was measured
+  for Raw data column filters, which this state does not have; nothing in the
+  panel uses it now.
+- `loadSpecimenDwc()`, used by the download: asks `/dwc_occurrences` for
+  exactly the specimens an index refers to, 50 ids a request
+  (`SPECIMEN_DWC_BATCH_SIZE`; the server resets the HTTP/2 connection for a URL
+  of ~6.4 KB, 100 ids, and every other request in flight fails with it), 3 at
+  once (`SPECIMEN_DWC_CONCURRENCY`). On Curculionoidea that was 16 requests
+  instead of 297 per-OTU inventories. Every record that comes back has to be
+  one of the specimens asked for (`assertRequestedSpecimens`); a server that
+  ignored the id subquery would otherwise page through the whole project's DwC
+  records. Not yet confirmed live that TaxonWorks applies the subquery.
+  `familiesByName()`/`withFamilyByName()` are the Field Assistant's family
+  fallback by name, shared with it.
+
+Do not raise these limits for the second or so they would gain on a shared
+server; fewer requests is the lever that matters.
+
 ## Configuration
 
 Set via `bind:` in `taxa_page.yml`, same mechanism as `subMaxImages` on the gallery panel:
@@ -456,6 +659,47 @@ Set via `bind:` in `taxa_page.yml`, same mechanism as `subMaxImages` on the gall
 | `collapseThreshold` | Number | `Infinity` | A flat-eligible page still escalates to the grouped summary if its record count exceeds this. `Infinity` (the default) disables the escalation. |
 
 In Raw data view, a flat-eligible page (per `collapseAboveRank`) loads the flat table first; if its total exceeds `collapseThreshold` it then re-fetches as the grouped summary instead. Pages above the rank cutoff go straight to the grouped summary and never pay for the flat fetch.
+
+**This project (ts, 2026-12-08):** `collapseAboveRank: 'GenusGroup'` and no
+`collapseThreshold`. Raw data pages the records on every genus-group page
+(genus, subgenus) and species-group page, however many there are; family-group
+pages (family, subfamily, tribe, subtribe) and everything above, the project
+root included, keep the Family/Genus summary and page only after a group is
+opened. Until then it was `'SpeciesGroup'` with `collapseThreshold: 15`.
+
+On those summary pages "Group by" offers **Family**, **Genus** and **None**
+(ts, 2026-12-08). None drops the grouping and shows every record of the taxon
+in the paged table, exactly as a genus page does: same 50 / 100 dropdown,
+page buttons, relationship filter and header count (`groupBy` 'none',
+`canGroup`/`showSummary` and `setGroupBy()` in the panel). The Group by row
+stays above the table, so Family or Genus brings the summary back at once from
+the index already loaded. The choice is saved for the browser session like the
+view and the page size, under its own key (`RAW_GROUP_BY`,
+`readRawGroupBy()`/`writeRawGroupBy()` in `viewModePreference.js`, restored in
+`restoreViewMode()` before the first request), so the next taxon page, a new
+tab or a reload opens with the same grouping; anything unknown falls back to
+Family. Mock check: project files `ba-panel/reviewfixcheck.mjs none` (family
+page: None → 50 rows, 3 pages, 119 in the header; page 2 kept across a visit
+to Advanced; Genus and back to None without a request; None still chosen
+after a reload).
+
+Whenever Raw data shows the paged table (a flat page, Group by None, or a
+group opened from the summary or from the Field Assistant), a **50 / 100** dropdown followed
+by "per page" sits above it, in the slot where Advanced shows its own
+(`RAW_PAGE_SIZES`, `readRawPerPage()`/`writeRawPerPage()` in
+`viewModePreference.js`, `setRawPerPage()` in the panel). Changing it keeps the
+first visible record in view, like Advanced (records 51–100 at 50 per page are
+page 1 at 100 per page). The choice is kept for the browser session like the
+view itself, under its own key, separate from Advanced's page size; the `per`
+prop is only the starting value. The summary has no dropdown.
+
+`collapseAboveRank` decides only Raw data's summary. Advanced and the Field
+Assistant follow their own rule (`isSpeciesRankPage`): a species-group page
+reads the page OTU (Advanced) and the shared `otu_query` index (Field
+Assistant), every broader page the TaxonName's descendants and the directional
+indexes, exactly as with the earlier `'SpeciesGroup'` setting. Following
+`collapseAboveRank` would have sent a genus page in Advanced to the genus OTU's
+own records only.
 
 ## Differences from the built-in panel
 
@@ -565,10 +809,14 @@ a tap leaves the popover stuck open), and a row leaving the table taking its
 popover with it. `viewModePreference.test.js` covers the saved view: the three
 views keeping their labels and their order, a choice read back by the next page
 and the next tab, the preference dying with the browser session, a stored view
-the panel no longer has falling back to the Field Assistant (and an unknown one
+the panel no longer has falling back to Raw data (and an unknown one
 never being written), and blocked storage leaving the default in place instead
-of throwing. The panel-level suite adds the restore itself and a Records
-drilldown into Raw data leaving the saved view alone.
+of throwing (tests added 2026-12-08; the text above had described them before
+they existed). The same file tests Raw data's Group by choice (order and
+labels, Family by default, read back, unknown values ignored, gone with the
+session). The restore on mount (`restoreViewMode`) and a Records
+drilldown into Raw data leaving the saved view alone (`showStandardRecords`)
+have no unit test: the panel itself is only checked in a browser.
 
 Each of these was checked once against the defect it exists for, by
 reintroducing that defect in a throwaway copy under `panels/.redcheck/` — never
@@ -591,7 +839,8 @@ directions), Ixapion variegatum (attributes and subspecies), Donus elegans (tags
 Adosomus roridus (depictions and reference modals), and Hypera (490 records,
 pagination and global filtering). New-tab persistence and rank/group
 resets were checked; menus were verified at 390 px in both themes. A temporary
-browser fixture verified actual copy events with FO/CO suffixes and icon text.
+browser fixture verified actual copy events with FO/CO suffixes and icon text
+(since 2026-12-08 a separate Record type column, checked against a mock).
 
 The later Advanced updates were checked on the same date: all relationships;
 centered 50/100 selection; optional tribes on both

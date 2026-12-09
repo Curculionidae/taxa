@@ -21,8 +21,10 @@ taxa_page:
 
       - - - id: panel:biological-associations-v2
             bind:
-              collapseAboveRank: 'SpeciesGroup'
-              collapseThreshold: 15
+              # Raw data pages the records on genus-group and species-group
+              # pages; family group and above keep the Family/Genus summary.
+              # Was 'SpeciesGroup' + collapseThreshold: 15 (2026-12-08).
+              collapseAboveRank: 'GenusGroup'
 
   specimen_records:
     label: 'Specimen & Occurrence Records'

@@ -7,21 +7,31 @@
         @update:model-value="setColumns" @reset="setColumns(DEFAULT_COLUMNS)" />
     </Teleport>
     <Teleport v-if="rowsToolbar && active" :to="rowsToolbar">
-        <SelectInput :model-value="settings.per" aria-label="Rows per page"
-          @update:model-value="updateSettings({ per: Number($event) })">
-          <option v-for="size in [50, 100]" :key="size" :value="size">{{ size }}</option>
-        </SelectInput>
+        <!-- "per page" after the box, not in its options (ts, 2026-12-08). -->
+        <label class="flex items-center gap-2 text-sm">
+          <SelectInput class="page-size-select" :model-value="settings.per" aria-label="Rows per page"
+            @update:model-value="updateSettings({ per: Number($event) })">
+            <option v-for="size in [50, 100]" :key="size" :value="size">{{ size }}</option>
+          </SelectInput>
+          <span>per page</span>
+        </label>
     </Teleport>
     <p v-if="loading" class="mb-3 text-sm" role="status">Loading {{ loadingLabel }}…</p>
     <p v-if="error" data-testid="advanced-metadata-error" role="alert" class="mb-3 text-sm">
       {{ error }} <VButton size="xs" variant="secondary" outline @click="retry">Retry</VButton>
     </p>
-    <div class="mb-3 flex flex-wrap items-center gap-3 text-sm">
-      <span data-testid="advanced-record-count">{{ countLabel }}</span>
-      <VButton size="xs" variant="secondary" outline @click="resetFilters">Reset filters and sorting</VButton>
-      <span v-if="hiddenFilterCount" class="opacity-70">{{ hiddenFilterCount }} hidden column filter(s) active</span>
+    <!-- Pages on the left; count and reset on the same line, aligned right
+         (ts, 2026-12-08). Wraps below the pages on a narrow screen. 8 px
+         (mb-2) to the table, half the usual 16 px (ts, 2026-12-08); the
+         lower page buttons keep the same distance (mt-2). -->
+    <div class="mb-2 flex flex-wrap items-center gap-3">
+      <AssociationPagination v-model="page" :total="filteredRows.length" :per="settings.per" />
+      <div class="ml-auto flex flex-wrap items-center justify-end gap-3 text-sm">
+        <span v-if="hiddenFilterCount" class="opacity-70">{{ hiddenFilterCount }} hidden column filter(s) active</span>
+        <span data-testid="advanced-record-count">{{ countLabel }}</span>
+        <VButton size="xs" variant="secondary" outline @click="resetFilters">Reset filters and sorting</VButton>
+      </div>
     </div>
-    <VPagination v-model="page" :total="filteredRows.length" :per="settings.per" class="mb-4" />
     <div ref="tableRoot" class="max-h-[70vh] overflow-auto">
       <VTable class="advanced-associations mx-auto">
         <VTableHeader class="advanced-header normal-case">
@@ -42,7 +52,8 @@
           <VTableHeaderRow>
             <VTableHeaderCell v-for="column in columns" :key="column.key"
               :aria-sort="settings.sort?.key === column.key ? (settings.sort.direction === 'asc' ? 'ascending' : 'descending') : 'none'"
-              :class="{ 'border-l-2': column.separator }">
+              :class="{ 'border-l-2': column.separator }"
+              :data-copy-extra="column.field === 'species' ? 'Record type' : undefined">
               <div class="flex flex-col items-start gap-1">
                 <VButton size="xs" variant="secondary" ghost
                   :data-active="settings.sort?.key === column.key" class="advanced-sort text-left"
@@ -65,7 +76,8 @@
             <VTableBodyCell v-for="column in columns" :key="column.key" class="align-middle"
               :class="{ 'border-l-2': column.separator }">
               <template v-if="['family', 'genus', 'species'].includes(column.field)">
-                <span :data-copy-text="nameCopyText(row, column)">
+                <span :data-copy-text="nameCopyText(row, column)"
+                  :data-copy-extra="column.field === 'species' ? row[column.side].specimen?.type || '' : undefined">
                   <template v-for="(name, index) in row[column.side][`${column.field}Names`]" :key="index">
                       <span v-if="index"> now </span>
                       <RouterLink v-if="name.otuId" class="hover:underline" :class="{ italic: column.field !== 'family' }"
@@ -121,7 +133,7 @@
     <p v-else-if="!loading && !error && !visibleRows.length" data-testid="advanced-no-records" role="status" class="my-8 text-center">
       No records found.
     </p>
-    <VPagination v-model="page" :total="filteredRows.length" :per="settings.per" class="mt-4" />
+    <AssociationPagination v-model="page" :total="filteredRows.length" :per="settings.per" class="mt-2" />
   </div>
 </template>
 
@@ -129,9 +141,10 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { makeAPIRequest, sanitizeAndLinkifyHtml } from '@/utils'
 import AssociationSelectionMenu from './AssociationSelectionMenu.vue'
+import AssociationPagination from './AssociationPagination.vue'
 import NameDisplayInfo from './NameDisplayInfo.vue'
 import { alphabetical } from './groupStandardAssociations.js'
-import { ADVANCED_COLUMNS, DEFAULT_COLUMNS, columnValues, defaultAdvancedSettings, filterAdvancedRows, filterValues,
+import { ADVANCED_COLUMNS, DEFAULT_COLUMNS, columnValues, defaultAdvancedSettings, filterAdvancedRows, filterSearchTexts, filterValues,
   makeAdvancedRows, nextAdvancedSort, normalizeAdvancedSettings, selectedColumnValues, sortAdvancedRows, translateNameFilters } from './advancedAssociations.js'
 import { loadAdvancedMetadata } from './loadAdvancedAssociations.js'
 import { readBrowserSession, writeBrowserSession } from './browserSessionStorage.js'
@@ -181,11 +194,12 @@ const displayRows = computed(() => makeAdvancedRows(props.rows, props.taxa,
 const valuesByColumn = computed(() => new Map(ADVANCED_COLUMNS.map(column => [column.key,
   [...new Set(displayRows.value.flatMap(row => filterValues(row, column.key)))].sort(alphabetical)
 ])))
+const searchTexts = computed(() => filterSearchTexts(displayRows.value))
 const filteredRows = computed(() => sortAdvancedRows(filterAdvancedRows(displayRows.value, settings.value), settings.value.sort))
-const pageCount = computed(() => Math.max(1, Math.ceil(filteredRows.value.length / settings.value.per)))
-// One string, so the line the reader sees is the line a test can assert.
-const countLabel = computed(() => `${filteredRows.value.length} of ${displayRows.value.length} records`
-  + (filteredRows.value.length ? ` · page ${page.value} of ${pageCount.value}` : ''))
+// One string, so the line the reader sees is the line a test can assert. The
+// page number is not repeated here: the page buttons show it, and the last page
+// (ts, 2026-12-08, AssociationPagination.vue).
+const countLabel = computed(() => `${filteredRows.value.length} of ${displayRows.value.length} records`)
 const visibleRows = computed(() =>
   filteredRows.value.slice((page.value - 1) * settings.value.per, page.value * settings.value.per))
 const hiddenFilterCount = computed(() => Object.keys(settings.value.filters).filter(key => !settings.value.columns.includes(key)).length)
@@ -277,12 +291,13 @@ function optionsFor(key) {
   // Keep selected terms available even when another column currently excludes
   // them; selections persist meaningfully across species in the same scope.
   const values = new Set([...(valuesByColumn.value.get(key) || []), ...(settings.value.filters[key] || [])])
-  return [...values].sort(alphabetical).map(value => ({ value, label: value || '(Blank)' }))
+  const search = searchTexts.value.get(key)
+  return [...values].sort(alphabetical).map(value => ({ value, label: value || '(Blank)', search: search?.get(value) }))
 }
+// The Species cell copies as its name only (without the ⓘ button); the record
+// type follows in a column of its own (data-copy-extra, tableClipboard.js).
 function nameCopyText(row, column) {
-  const participant = row[column.side]
-  const value = participant[column.field]
-  return column.field === 'species' ? value + (participant.specimen ? ` (${participant.specimen.type})` : '') : undefined
+  return column.field === 'species' ? row[column.side].species : undefined
 }
 
 async function ensureMetadata(generation = metadataGeneration) {
@@ -368,6 +383,9 @@ watch(() => props.rows, () => {
 watch([needed, () => props.active], () => ensureMetadata(), { immediate: true })
 watch([visibleRows, () => props.active, () => settings.value.columns.includes('depictions')], ensureImages)
 watch(filteredRows, rows => emit('count', rows.length), { immediate: true })
+// The panel's download button reuses the annotations already loaded here
+// (citations, areas, depictions, tags, data attributes), keyed by kind.
+defineExpose({ metadata })
 onMounted(() => { document.addEventListener('copy', copySelection) })
 onBeforeUnmount(() => { disposed = true; ++imageRequest; document.removeEventListener('copy', copySelection) })
 </script>
@@ -386,6 +404,11 @@ onBeforeUnmount(() => { disposed = true; ++imageRequest; document.removeEventLis
   );
 }
 :deep(th), :deep(td) { vertical-align: middle; }
+/* Less space between the group row and the column row, so the sticky header
+   takes less of the scroll box: 4 px on each side of the line between them
+   instead of VTableHeaderCell's 12 px (py-3) (ts, 2026-12-08). */
+:deep(.advanced-header tr:first-child th) { padding-bottom: 0.25rem; }
+:deep(.advanced-header tr:nth-child(2) th) { padding-top: 0.25rem; }
 :deep(.advanced-outline) {
   background-color: transparent;
   color: var(--color-base-soft);
@@ -398,7 +421,7 @@ onBeforeUnmount(() => { disposed = true; ++imageRequest; document.removeEventLis
   color: var(--color-secondary);
 }
 :deep(.advanced-sort) { background-color: transparent; color: inherit; border: 0; }
-/* VPagination marks the current page with `bg-primary`. In the dark theme
+/* VPagination (and AssociationPagination, its copy) marks the current page with `bg-primary`. In the dark theme
    `--tp-primary` is rgb(23,23,23) on a rgb(38,38,38) card -- a contrast of
    1.2:1, so the selected page reads as unselected. `--color-secondary` is the
    accent both themes define for exactly this and stays legible in either. */
@@ -410,4 +433,8 @@ onBeforeUnmount(() => { disposed = true; ++imageRequest; document.removeEventLis
 :deep(.tp-pagination button) {
   border-color: color-mix(in oklab, var(--color-base-content) 20%, transparent);
 }
+/* The page-size box: the browser's own arrow 4 px from the right border
+   instead of SelectInput's 12 px (px-3), so it sits closer to the number
+   (ts, 2026-12-08). Same rule in PanelBiologicalAssociationsV2.vue. */
+.page-size-select { padding-right: 0.25rem; }
 </style>

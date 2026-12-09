@@ -3,8 +3,44 @@
     <ClientOnly>
       <VSpinner v-if="isLoading" />
     </ClientOnly>
-    <VCardHeader>
-      Biological associations ({{ headerCount }})
+    <VCardHeader class="flex items-center justify-between gap-2">
+      <span>Biological associations ({{ headerCount }})</span>
+      <!-- Download of everything the panel knows about every association of
+           this taxon, whatever view is open (ts, 2026-12-08). Loads on click
+           only, so it adds nothing to the panel's own loading. TaxonPages' own
+           `downloadFile` (@/utils) and the look of its download buttons
+           (DwC filter: IconDownload, IconSpinner while busy). A failure or a
+           warning reads beside the button, not only in its tooltip. -->
+      <div class="-my-1 flex items-center gap-2">
+        <span
+          v-if="downloadError || downloadWarning"
+          data-testid="biological-associations-download-message"
+          :role="downloadError ? 'alert' : 'status'"
+          class="text-xs font-normal text-right"
+          :class="downloadError ? '' : 'text-warning'"
+        >
+          {{ downloadError || downloadWarning }}
+          <button
+            v-if="downloadError"
+            type="button"
+            class="ml-1 text-secondary hover:underline cursor-pointer"
+            @click="downloadAllAssociations"
+          >Retry</button>
+        </span>
+        <VButton
+          class="flex items-center"
+          size="sm"
+          data-testid="biological-associations-download"
+          :title="downloadTitle"
+          :aria-label="downloadTitle"
+          :aria-busy="panelDownloading"
+          :disabled="panelDownloading"
+          @click="downloadAllAssociations"
+        >
+          <IconSpinner v-if="panelDownloading" class="w-4 h-4" />
+          <IconDownload v-else class="w-4 h-4" />
+        </VButton>
+      </div>
     </VCardHeader>
     <VCardContent
       class="min-h-[6rem] overflow-x-auto"
@@ -13,7 +49,7 @@
     >
 
       <div class="mb-4 items-center gap-3"
-        :class="viewMode === 'advanced' ? 'grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr]' : 'flex flex-wrap'">
+        :class="viewMode === 'advanced' || viewMode === 'expert' ? 'grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr]' : 'flex flex-wrap'">
         <div
           role="group"
           aria-label="Association view"
@@ -30,6 +66,21 @@
           >{{ VIEW_MODE_LABELS[mode] }}</VButton>
         </div>
         <div v-show="viewMode === 'advanced'" ref="advancedRowsToolbar" class="flex justify-center" />
+        <!-- Raw data's records per page, in the slot where Advanced shows its own. -->
+        <div v-if="viewMode === 'expert'" class="flex justify-center">
+          <!-- "per page" after the box, as in Advanced (ts, 2026-12-08). -->
+          <label v-if="!showSummary" class="flex items-center gap-2 text-sm">
+            <SelectInput
+              class="page-size-select"
+              :model-value="pagination.per"
+              aria-label="Rows per page"
+              @update:model-value="setRawPerPage(Number($event))"
+            >
+              <option v-for="size in RAW_PAGE_SIZES" :key="size" :value="size">{{ size }}</option>
+            </SelectInput>
+            <span>per page</span>
+          </label>
+        </div>
         <div
           ref="advancedToolbar"
           class="flex w-full flex-wrap items-center justify-start gap-3 sm:ml-auto sm:w-auto sm:justify-end"
@@ -45,12 +96,13 @@
 
       <div v-if="loadError" data-testid="biological-associations-error" role="alert" class="mb-4 text-sm">
         {{ loadError }}
-        <button type="button" class="text-secondary hover:underline cursor-pointer" @click="loadCurrentView">
+        <button type="button" class="text-secondary hover:underline cursor-pointer" @click="retryCurrentView">
           Retry
         </button>
       </div>
 
       <AdvancedAssociationsTable
+        ref="advancedTable"
         v-if="advancedReady"
         v-show="viewMode === 'advanced'"
         :active="viewMode === 'advanced'"
@@ -83,6 +135,29 @@
         <button type="button" class="ml-2 text-secondary hover:underline cursor-pointer" @click="retryAdvancedMetadata">
           Retry
         </button>
+      </div>
+
+      <!-- Raw data above collapseAboveRank: the summary grouped by Family or
+           Genus, or None -- every record in the paged table, as on a genus
+           page (ts, 2026-12-08). Stays above the table so the reader can go
+           back to a grouping. -->
+      <div
+        v-if="viewMode === 'expert' && canGroup"
+        role="group"
+        aria-label="Group by"
+        data-testid="biological-associations-group-by"
+        class="mb-4 flex items-center gap-2 text-sm"
+      >
+        <span class="opacity-60">Group by:</span>
+        <button
+          v-for="option in GROUP_BY_OPTIONS"
+          :key="option.value"
+          type="button"
+          class="px-2 py-1 rounded cursor-pointer"
+          :class="groupBy === option.value ? 'bg-secondary text-secondary-content' : 'hover:underline'"
+          :aria-pressed="groupBy === option.value"
+          @click="setGroupBy(option.value)"
+        >{{ option.label }}</button>
       </div>
 
       <template v-if="viewMode === 'standard'">
@@ -118,26 +193,13 @@
         >No records found.</div>
       </template>
 
-      <!-- Summary: higher-rank pages (genus and above), before drilling into a group.
+      <!-- Summary: pages above collapseAboveRank (family group and above with the
+           project's taxa_page.yml), before drilling into a group.
            Two directions, since this taxon can appear as subject or object of an
            association (or both) — grouping always by "object" would be degenerate
            on a page whose taxon is itself the object side (e.g. a host plant page). -->
       <template v-else-if="viewMode === 'advanced'" />
       <template v-else-if="showSummary">
-        <div class="mb-4 flex items-center gap-2 text-sm">
-          <span class="opacity-60">Group by:</span>
-          <button
-            class="px-2 py-1 rounded cursor-pointer"
-            :class="groupBy === 'family' ? 'bg-secondary text-secondary-content' : 'hover:underline'"
-            @click="groupBy = 'family'"
-          >Family</button>
-          <button
-            class="px-2 py-1 rounded cursor-pointer"
-            :class="groupBy === 'genus' ? 'bg-secondary text-secondary-content' : 'hover:underline'"
-            @click="groupBy = 'genus'"
-          >Genus</button>
-        </div>
-
         <template v-if="summaryAsSubjectGroups.length">
           <h3 class="text-sm font-semibold opacity-70 mb-2">As subject — objects by {{ groupBy }}</h3>
           <VTable class="mb-6">
@@ -205,7 +267,9 @@
         @click="clearGroupSelection"
       >&larr; {{ selectedGroup.fromStandard ? 'Back to Field Assistant' : 'Back to summary' }} ({{ selectedGroup.key }})</button>
 
-      <VPagination
+      <!-- AssociationPagination: the package's VPagination plus the last page
+           after the "...", as in Advanced (ts, 2026-12-08). -->
+      <AssociationPagination
         v-if="biologicalAssociations.length"
         class="mb-4"
         v-model="pagination.page"
@@ -224,10 +288,12 @@
           </VTableHeaderRow>
           <VTableHeaderRow>
             <VTableHeaderCell>Family</VTableHeaderCell>
-            <VTableHeaderCell>Label</VTableHeaderCell>
+            <!-- data-copy-extra: a copied selection gets a "Record type" column
+                 after each Label (tableClipboard.js, ts 2026-12-08). -->
+            <VTableHeaderCell data-copy-extra="Record type">Label</VTableHeaderCell>
             <VTableHeaderCell class="border-l-2 border-r-2">Relationship</VTableHeaderCell>
             <VTableHeaderCell>Family</VTableHeaderCell>
-            <VTableHeaderCell>Label</VTableHeaderCell>
+            <VTableHeaderCell data-copy-extra="Record type">Label</VTableHeaderCell>
             <VTableHeaderCell class="border-l-2">Depictions</VTableHeaderCell>
             <VTableHeaderCell>Area</VTableHeaderCell>
             <VTableHeaderCell>Citations</VTableHeaderCell>
@@ -243,10 +309,11 @@
 
             <!-- Subject label -->
             <VTableBodyCell>
-              <div class="flex flex-col gap-0.5" :data-copy-text="rawParticipantCopyText(ba, 'subject')">
+              <div class="flex flex-col gap-0.5" :data-copy-extra="ba.subjectSpecimenType || ''">
                 <div
                   v-if="ba.subjectSpecimenType"
                   class="flex items-center gap-1"
+                  data-copy-ignore
                 >
                   <span class="text-xs opacity-50">{{ ba.subjectSpecimenType === 'CollectionObject' ? 'Collection Object' : 'Field Occurrence' }}</span>
                   <button
@@ -268,7 +335,7 @@
                        an older one. `px-1` and not a space: Vue's whitespace
                        condensing drops text nodes between elements. -->
                   <template v-if="ba.subjectAcceptedNameHtml">
-                    <em class="px-1">now</em>
+                    <em class="px-1" data-copy-text=" now ">now</em>
                     <RouterLink
                       v-if="ba.subjectAcceptedOtuId && ba.subjectFamily"
                       :to="{ name: 'otus-id', params: { id: ba.subjectAcceptedOtuId } }"
@@ -287,10 +354,11 @@
 
             <!-- Object label -->
             <VTableBodyCell>
-              <div class="flex flex-col gap-0.5" :data-copy-text="rawParticipantCopyText(ba, 'object')">
+              <div class="flex flex-col gap-0.5" :data-copy-extra="ba.objectSpecimenType || ''">
                 <div
                   v-if="ba.objectSpecimenType"
                   class="flex items-center gap-1"
+                  data-copy-ignore
                 >
                   <span class="text-xs opacity-50">{{ ba.objectSpecimenType === 'CollectionObject' ? 'Collection Object' : 'Field Occurrence' }}</span>
                   <button
@@ -312,7 +380,7 @@
                        an older one. `px-1` and not a space: Vue's whitespace
                        condensing drops text nodes between elements. -->
                   <template v-if="ba.objectAcceptedNameHtml">
-                    <em class="px-1">now</em>
+                    <em class="px-1" data-copy-text=" now ">now</em>
                     <RouterLink
                       v-if="ba.objectAcceptedOtuId && ba.objectFamily"
                       :to="{ name: 'otus-id', params: { id: ba.objectAcceptedOtuId } }"
@@ -400,7 +468,7 @@
         </VTableBody>
       </VTable>
 
-      <VPagination
+      <AssociationPagination
         v-if="biologicalAssociations.length"
         class="mt-4"
         v-model="pagination.page"
@@ -459,7 +527,7 @@
  */
 
 import { computed, defineAsyncComponent, onMounted, onBeforeUnmount, reactive, ref, watch } from 'vue'
-import { makeAPIRequest, sanitizeAndLinkifyHtml } from '@/utils'
+import { downloadFile, makeAPIRequest, sanitizeAndLinkifyHtml } from '@/utils'
 import { useOtuPageRequest } from '@/modules/otus/helpers/useOtuPageRequest.js'
 import {
   HIGHER_CLASSIFICATION_GROUP,
@@ -469,8 +537,10 @@ import {
   SPECIES_AND_INFRASPECIES_GROUP
 } from '@/modules/otus/constants'
 import StandardAssociationsTable from './StandardAssociationsTable.vue'
+import AssociationPagination from './AssociationPagination.vue'
 import { advancedScope } from './browserSessionStorage.js'
-import { VIEW_MODES, VIEW_MODE_LABELS, readViewMode, writeViewMode } from './viewModePreference.js'
+import { VIEW_MODES, VIEW_MODE_LABELS, DEFAULT_VIEW_MODE, RAW_PAGE_SIZES, readViewMode, writeViewMode, readRawPerPage, writeRawPerPage,
+  RAW_GROUP_BY, RAW_GROUP_BY_LABELS, readRawGroupBy, writeRawGroupBy } from './viewModePreference.js'
 import { copyTableSelection } from './tableClipboard.js'
 import RelationshipFilter from './RelationshipFilter.vue'
 import {
@@ -483,10 +553,12 @@ import {
   associationHasTaxonNames,
   enrichAssociationFamilies,
   fetchAllAssociationPages,
+  isHarmlessIndexIssue,
   fillAssociationFamilies,
   loadDirectionalStandardSummary,
   loadOtuScopeMembership,
   loadOtusByIds,
+  loadSpecimenDwc,
   loadStandardTaxa,
   loadSummaryIndexes,
   participantOtuId,
@@ -496,7 +568,10 @@ import {
   validateAssociationPage,
   STANDARD_SUMMARY_PAGE_SIZE
 } from './loadStandardAssociations.js'
-import { loadAdvancedClassification } from './loadAdvancedAssociations.js'
+import { loadAdvancedClassification, loadAdvancedMetadata } from './loadAdvancedAssociations.js'
+import { mapWithConcurrency } from './concurrency.js'
+import { cachingIndexApi } from './indexRequestCache.js'
+import { associationExportCells, associationTsv, EXPORT_METADATA_KINDS } from './associationExport.js'
 import { isSynonymPage } from '../_shared/synonymPage.js'
 import {
   indexRelationshipIds,
@@ -516,7 +591,6 @@ import { resolveOtuLinks } from '../_shared/otuLink.js'
 import { stripHtml, shortCitation } from '../_shared/citationText.js'
 import {
   makeBiologicalAssociation,
-  plainText,
   resolveSpecimenRef,
   specimenKey
 } from './makeBiologicalAssociation.js'
@@ -606,6 +680,19 @@ const isFlatRank = computed(() => {
   return rankIndex >= cutoffIndex
 })
 
+// Advanced's and the Field Assistant's own rank rule, independent of Raw
+// data's collapse setting: a species page reads the page OTU's own
+// associations (Advanced) and the shared otu_query index (Field Assistant);
+// every broader page reads the TaxonName's descendants (Advanced) and the two
+// directional indexes (Field Assistant). Both used isFlatRank until
+// 2026-12-08, when Raw data began paging genus-group pages
+// (collapseAboveRank 'GenusGroup'); following it would have sent a genus page
+// in Advanced to the genus OTU's own records only.
+const isSpeciesRankPage = computed(() => {
+  const rankIndex = RANK_ORDER.findIndex((group) => props.taxon?.rank_string?.includes(group))
+  return rankIndex >= RANK_ORDER.indexOf(SPECIES_GROUP)
+})
+
 // Set once a flat-rank page's fetched total exceeds collapseThreshold — see
 // loadCurrentView, which fetches the flat table first in Expert view and promotes to the summary
 // view after the fact rather than probing the count up front, since flat-rank
@@ -621,7 +708,15 @@ const summaryAsSubjectRows = ref([]) // this taxon (or descendants) is the subje
 const summaryAsObjectRows  = ref([]) // this taxon (or descendants) is the object
 const summaryLoaded = ref(false)
 const hasExcludedAssociations = ref(false)
-const viewMode = ref('standard')
+// The Field Assistant's own rows and flag. Above species rank it reads other
+// indexes than Raw data (the two directional ones) and fills in families, so
+// it keeps its result here instead of overwriting Raw data's: Raw data pages
+// and lists its relationships from summaryAs*Rows and hasExcludedAssociations
+// (review 2026-12-08, finding 3).
+const standardAsSubjectRows = ref([])
+const standardAsObjectRows = ref([])
+const standardHasExcluded = ref(false)
+const viewMode = ref(DEFAULT_VIEW_MODE)
 const standardReady = ref(false)
 const standardLoadState = ref('idle')
 const standardIndexComplete = ref(false)
@@ -630,6 +725,11 @@ const advancedReady = ref(false)
 const advancedLoadState = ref('idle')
 const advancedMetadataError = ref('')
 const advancedRows = ref([])
+// True once Advanced's rows are the whole index with names and classification:
+// no index issue beyond repeated rows, no failed taxonomy. Only then does the
+// download reuse them. Plain variable: nothing on screen depends on it, and
+// unlike advancedMetadataError it survives a switch to another view.
+let advancedRowsComplete = false
 const advancedTaxa = ref({ otuById: new Map(), dwcBySpecimen: new Map() })
 // Family, subfamily, tribe and the genus OTU for every name Advanced shows.
 // The panel owns this because it decides when the view is complete enough to
@@ -648,6 +748,9 @@ const relationshipIdsLoaded = ref(false)
 const allAssociationRows = computed(() => [...new Map([
   ...summaryAsSubjectRows.value, ...summaryAsObjectRows.value
 ].map(row => [row.id, row])).values()])
+const allStandardRows = computed(() => [...new Map([
+  ...standardAsSubjectRows.value, ...standardAsObjectRows.value
+].map(row => [row.id, row])).values()])
 
 const relationshipOptions = computed(() => [...new Set([
   ...summaryAsSubjectRows.value,
@@ -665,15 +768,21 @@ const filteredStandardObjectRows = computed(() =>
 // index holds and grades each one instead: the evidence rule decides the colour
 // of the row's dot, not whether the row is there at all.
 const standardAsSubject = computed(() => standardReady.value
-  ? groupStandardAssociations(summaryAsSubjectRows.value, 'subject', standardTaxa.value.otuById, standardTaxa.value.dwcBySpecimen)
+  ? groupStandardAssociations(standardAsSubjectRows.value, 'subject', standardTaxa.value.otuById, standardTaxa.value.dwcBySpecimen)
   : [])
 const standardAsObject = computed(() => standardReady.value
-  ? groupStandardAssociations(summaryAsObjectRows.value, 'object', standardTaxa.value.otuById, standardTaxa.value.dwcBySpecimen)
+  ? groupStandardAssociations(standardAsObjectRows.value, 'object', standardTaxa.value.otuById, standardTaxa.value.dwcBySpecimen)
   : [])
-const groupBy = ref('family') // 'family' | 'genus'
+const GROUP_BY_OPTIONS = RAW_GROUP_BY.map(value => ({ value, label: RAW_GROUP_BY_LABELS[value] }))
+// 'family' | 'genus' | 'none'; the saved choice is restored on mount
+// (restoreViewMode), the server render starts with Family.
+const groupBy = ref(RAW_GROUP_BY[0])
 const selectedGroup = ref(null) // { key, count, ids } while drilled into one group
 
-const showSummary = computed(() => (!isFlatRank.value || forcedSummary.value) && !selectedGroup.value)
+// The page groups its records (above collapseAboveRank, no group opened);
+// `groupBy` 'none' then shows them all in the paged table instead.
+const canGroup = computed(() => (!isFlatRank.value || forcedSummary.value) && !selectedGroup.value)
+const showSummary = computed(() => canGroup.value && groupBy.value !== 'none')
 
 function groupRows(rows, side) {
   const groups = new Map()
@@ -696,13 +805,227 @@ const headerCount = computed(() => {
   if (viewMode.value === 'expert' && !showSummary.value) return pagination.value.total
   // The Field Assistant counts the whole index; the Raw data summary counts
   // what the relationship dropdown leaves.
-  if (viewMode.value === 'standard') return allAssociationRows.value.length
+  if (viewMode.value === 'standard') return allStandardRows.value.length
   const rows = [...filteredStandardSubjectRows.value, ...filteredStandardObjectRows.value]
   return new Set(rows.map((r) => r.id)).size
 })
 
 const biologicalAssociations = ref([])
 const isLoading = ref(false)
+const advancedTable = ref(null)
+
+// ---- Faster view switches (ts, 2026-12-08) ----
+// 1. Every /biological_associations/basic index is read once per taxon and
+//    shared by Raw data, the Field Assistant, Advanced and the download
+//    (indexRequestCache.js). `indexApi` stands in for makeAPIRequest there.
+const indexCache = new Map()
+const indexApi = cachingIndexApi(makeAPIRequest, indexCache)
+// 2. Raw data keeps the pages it has shown (RAW_PAGE_CACHE_SIZE, newest kept),
+//    keyed by everything that decides a page's records, and returns to the
+//    page it was on after a visit to another view.
+const RAW_PAGE_CACHE_SIZE = 30
+const rawPageCache = new Map()
+let rawReturnPage = 1
+function rawPageKey(page) {
+  const group = selectedGroup.value
+  const filterRelationships = !group?.fromStandard && relationshipOptions.value.length > 0
+    && selectedRelationships.value.length < relationshipOptions.value.length
+  return JSON.stringify([page, pagination.value.per, rawHasExcluded(),
+    group ? [group.key, !!group.fromStandard, (group.ids || []).join(',')] : null,
+    filterRelationships ? [...selectedRelationships.value].sort() : null])
+}
+/** Whether Raw data has to page by id: a drilldown out of the Field Assistant
+ * follows the Field Assistant's index, everything else Raw data's own. */
+function rawHasExcluded() {
+  return selectedGroup.value?.fromStandard ? standardHasExcluded.value : hasExcludedAssociations.value
+}
+function rememberRawPage(key, value) {
+  rawPageCache.delete(key)
+  rawPageCache.set(key, value)
+  while (rawPageCache.size > RAW_PAGE_CACHE_SIZE) rawPageCache.delete(rawPageCache.keys().next().value)
+}
+// 3. OTUs one view has loaded are handed to the others (Advanced <-> Raw data
+//    summary / Field Assistant) instead of being asked for again.
+function knownOtus(...maps) {
+  return new Map(maps.flatMap(map => [...(map || new Map())]))
+}
+
+// ---- Download button (ts, 2026-12-08) ----
+// One TSV row per association with everything the panel knows (columns in
+// associationExport.js), independent of the view. Nothing loads until the
+// button is pressed. The scope is the taxon and every taxon below it, on
+// species pages too, so a species' download holds its subspecies (ts,
+// 2026-12-08). What Advanced already holds (index rows, names,
+// classification, annotations) is reused when it is complete and has that
+// same scope; the rest is fetched the way Advanced fetches it, plus the
+// specimens' DwC records (locality, collector, date) from /dwc_occurrences.
+// Whatever a press loaded is kept for the next press on the same taxon, also
+// after a failure, so a retry only asks for what is still missing.
+//
+// A download belongs to the taxon it was started for, not to the page on
+// screen: it carries on when the reader moves to another taxon or leaves the
+// panel, and saves its file when it is ready (ts, 2026-12-09). Everything it
+// needs from the page is read when the button is pressed.
+const runningDownloads = ref(new Set()) // keys `${taxonId}:${otuId}` with a download under way
+const currentDownloadKey = () => `${props.taxonId}:${props.otuId}`
+// The button spins only for the taxon on screen.
+const panelDownloading = computed(() => runningDownloads.value.has(`${props.taxonId}:${props.otuId}`))
+const downloadError = ref('')
+const downloadWarning = ref('')
+// { key, index, metadata, dwc, dwcKnown } for the taxon on screen. `dwc` is
+// set once every specimen arrived; `dwcKnown` holds what arrived so far.
+let downloadData = null
+const downloadTitle = computed(() => panelDownloading.value ? 'Preparing download…'
+  : downloadError.value ? `${downloadError.value} Click to try again.`
+  : 'Download all biological associations of this taxon and the taxa below it (TSV)')
+// fetchAllAssociationPages' issue when ADVANCED_MAX_ROWS stopped the reading.
+const CAPPED_ISSUE = /^Only the first (\d+) records were read/
+
+/** The records the download covers: the taxon and its descendants with their
+ * nomenclatural coordinates. An OTU page without a TaxonName has only itself. */
+function downloadScopeParams() {
+  const expand = coordinatify.value ? { 'otu_query[coordinatify]': true } : {}
+  return props.taxonId
+    ? { ...expand, 'otu_query[taxon_name_id][]': props.taxonId, 'otu_query[descendants]': true }
+    : { ...expand, 'otu_query[otu_id][]': props.otuId }
+}
+
+/** The index rows with names and classification, plus any warning about the
+ * index. Advanced's when it read exactly these records and nothing in them is
+ * known to be missing; otherwise loaded here the same way, without touching
+ * the Advanced view's own state. `reread` asks TaxonWorks again instead of
+ * taking the index from memory (after a press that saw a warning). The
+ * Advanced check runs before the first await, while the page is still the
+ * one the button was pressed on. */
+async function loadDownloadIndex(scope, { reread = false } = {}) {
+  if (!reread && advancedReady.value && advancedRows.value.length && advancedRowsComplete
+    && JSON.stringify(advancedScopeParams()) === JSON.stringify(scope)) {
+    return { rows: advancedRows.value, otuById: advancedTaxa.value.otuById,
+      classification: advancedClassification.value, warning: '', rereadable: false }
+  }
+  // The memoised index (indexRequestCache.js) would hand back the same
+  // incomplete pages; a Retry in any view empties it the same way.
+  if (reread) indexCache.clear()
+  const isCurrent = () => true // a download is never superseded, see above
+  // Repeated rows are dropped and cost nothing (isHarmlessIndexIssue). Any
+  // other issue still gives a file, with the first issue shown beside the
+  // button -- a labelled partial list, as Advanced shows it.
+  let warning = ''
+  const data = await fetchAllAssociationPages(
+    (page, per) => indexApi.get('/biological_associations/basic', {
+      params: { ...scope, per, page, extend: legacyBasicExtend }
+    }),
+    isCurrent, row => row.id, STANDARD_SUMMARY_PAGE_SIZE,
+    issue => { if (!isHarmlessIndexIssue(issue)) warning ||= issue }, ADVANCED_MAX_ROWS)
+  if (!data) return null
+  // The next press reads the index again after a warning, unless the warning
+  // is the row cap: reading again would stop at the same row.
+  const rereadable = !!warning && !CAPPED_ISSUE.test(warning)
+  const otuIds = [...new Set(data.flatMap(row =>
+    ['subject', 'object'].map(side => participantOtuId(row, side))).filter(Boolean).map(String))]
+  // OTUs another view already loaded are not asked for again.
+  const otuById = knownOtus(standardTaxa.value.otuById, advancedTaxa.value.otuById)
+  if (!otuIds.length) return { rows: data, otuById, classification: new Map(), warning, rereadable }
+  const missing = otuIds.filter(id => !otuById.has(id))
+  const otus = missing.length ? await loadOtusByIds(missing, makeAPIRequest, isCurrent, 3) : []
+  if (!otus) return null
+  for (const otu of otus) otuById.set(String(otu.id), otu)
+  if (!await resolveAcceptedNames(otuById, otuIds, makeAPIRequest, isCurrent)) return null
+  const classification = await loadAdvancedClassificationFor(data, otuById, isCurrent)
+  if (!classification) return null
+  return { rows: fillAssociationFamilies(data, otuById, new Map(), data), otuById, classification, warning, rereadable }
+}
+
+/** The index warning as the line beside the button reads it. */
+function downloadIndexWarning(issue) {
+  if (!issue) return ''
+  const capped = issue.match(CAPPED_ISSUE)
+  return capped ? `The file holds the first ${capped[1]} records only.` : `The file may be incomplete: ${issue}`
+}
+
+async function downloadAllAssociations() {
+  const key = currentDownloadKey()
+  if (runningDownloads.value.has(key)) return
+  // Everything the download takes from the page, read now: the reader may be
+  // on another taxon by the time the file is ready.
+  const scope = downloadScopeParams()
+  const fileLabel = props.taxon?.cached || props.taxon?.name || props.otu?.name || `otu ${props.otuId}`
+  const onScreen = () => key === currentDownloadKey()
+  const isCurrent = () => true
+  runningDownloads.value.add(key)
+  downloadError.value = ''
+  downloadWarning.value = ''
+  try {
+    const previous = downloadData?.key === key ? downloadData : null
+    const reread = !!previous?.index?.rereadable
+    const index = (!reread && previous?.index) || await loadDownloadIndex(scope, { reread })
+    if (!index) return
+    // A new index starts its annotations afresh (they are per record), but
+    // the specimen records already in hand stay valid.
+    const saved = previous?.index === index ? previous
+      : { key, index, metadata: {}, dwc: null,
+          dwcKnown: new Map([...(previous?.dwcKnown || []), ...(previous?.dwc || [])]) }
+    if (onScreen()) downloadData = saved
+    // Annotations Advanced loaded for these same rows count as loaded.
+    const fromAdvanced = index.rows === advancedRows.value ? advancedTable.value?.metadata || {} : {}
+    const metadata = { ...fromAdvanced, ...saved.metadata }
+    const ids = index.rows.map(row => row.id)
+    const missing = EXPORT_METADATA_KINDS.filter(kind => !metadata[kind])
+    // Two kinds at a time with two requests each, beside three specimen
+    // batches: about seven requests in flight, below the limits measured in
+    // readme.md ("Request pool and concurrency limits"). Both are awaited
+    // together (Promise.allSettled), so a failure on one side neither leaves
+    // the other running unobserved nor throws away what it brought back.
+    let specimenError = null
+    const [annotations, specimens] = await Promise.allSettled([
+      mapWithConcurrency(missing, 2, async kind => {
+        const result = await loadAdvancedMetadata(ids, kind, makeAPIRequest, isCurrent, advancedSourceCache)
+        if (result) metadata[kind] = saved.metadata[kind] = result
+        return kind
+      }, isCurrent),
+      saved.dwc ? Promise.resolve(saved.dwc)
+        : loadSpecimenDwc(index.rows, makeAPIRequest, isCurrent, {
+            known: new Map([...standardTaxa.value.dwcBySpecimen, ...advancedTaxa.value.dwcBySpecimen, ...saved.dwcKnown]),
+            onError: error => { specimenError ||= error }
+          })
+    ])
+    if (specimens.status === 'fulfilled' && specimens.value) {
+      if (specimenError) saved.dwcKnown = specimens.value
+      else saved.dwc = specimens.value
+    }
+    if (annotations.status === 'rejected') throw annotations.reason
+    if (specimens.status === 'rejected') throw specimens.reason
+    if (!annotations.value || !specimens.value) return
+    if (missing.some(kind => !metadata[kind])) throw new Error('Some annotations could not be loaded.')
+    // A file is only written complete (ts, 2026-12-09): without every
+    // specimen's record its locality, date and collector columns would have
+    // holes, so the download stops and offers a Retry instead.
+    if (specimenError) {
+      if (onScreen()) downloadError.value = 'Some specimen records could not be loaded.'
+      reportLoadError(specimenError, { view: 'download', phase: 'specimens', route: '/dwc_occurrences' })
+      return
+    }
+    const cells = associationExportCells(index.rows, { otuById: index.otuById, dwcBySpecimen: saved.dwc },
+      metadata, index.classification)
+    const name = [fileLabel, new Date().toISOString().slice(0, 10)].join(' ')
+      .replace(/[^\p{L}\p{N}-]+/gu, '_').replace(/^_+|_+$/g, '')
+    // The byte order mark (\uFEFF) makes Excel read the file as UTF-8, so
+    // authors such as Schönherr keep their umlaut.
+    downloadFile('\uFEFF' + associationTsv(cells), `biological_associations_${name}.tsv`,
+      'text/tab-separated-values;charset=utf-8')
+    if (onScreen()) downloadWarning.value = downloadIndexWarning(index.warning)
+  } catch (error) {
+    // A download for a taxon no longer on screen fails quietly: its message
+    // would sit beside another taxon's button.
+    if (onScreen()) downloadError.value = 'The download could not be prepared.'
+    reportLoadError(error, { view: 'download', phase: 'download', route: '' })
+  } finally {
+    runningDownloads.value.delete(key)
+  }
+}
+// Raw data's records per page: the `per` prop until the reader picks 50 or
+// 100 (restored on mount, like the view). Every pagination reset uses it.
+const rawPer = ref(props.per)
 const pagination = ref({
   page: 1,
   per: props.per,
@@ -717,11 +1040,9 @@ const dwcTableRef = ref(null)
 const rawTableRoot = ref(null)
 const rawLoadState = ref('idle')
 
-function rawParticipantCopyText(row, side) {
-  if (!row[side + 'SpecimenType']) return undefined
-  return plainText((row[side + 'LabelPrefix'] || '') + row[side + 'SpeciesHtml'])
-    + ` (${row[side + 'SpecimenType']})`
-}
+// A Label cell copies as its name ("now" spaced out, the record-type line and
+// ⓘ left out), followed by its record type in a column of its own, empty
+// without a specimen (data-copy-extra, tableClipboard.js; ts 2026-12-08).
 function copyRawSelection(event) { copyTableSelection(event, rawTableRoot.value?.$el) }
 
 const dwcPromiseCache = {} // keyed by otuId — used for OTU search locality
@@ -736,7 +1057,7 @@ const advancedSourceCache = new Map()
 let advancedTaxaRequestId = 0
 let groupSelectionToken = 0
 
-function fetchDwcForOtu(otuId, errorSet = null) {
+function fetchDwcForOtu(otuId, errorSet = null, view = 'standard') {
   if (!dwcPromiseCache[otuId]) {
     dwcPromiseCache[otuId] = makeAPIRequest
     .get(`/otus/${otuId}/inventory/dwc.json`)
@@ -750,7 +1071,7 @@ function fetchDwcForOtu(otuId, errorSet = null) {
       if (errorSet) {
         errorSet.add(String(otuId))
         reportLoadError(error, {
-          view: 'standard', phase: 'optional DwC inventory', route: '/otus/:id/inventory/dwc.json'
+          view, phase: 'optional DwC inventory', route: '/otus/:id/inventory/dwc.json'
         })
       }
       return []
@@ -793,6 +1114,14 @@ onMounted(() => {
   restoreViewMode()
   watch(() => [props.taxonId, props.otuId], () => {
     ++loadRequestId
+    // A download under way is not stopped: it finishes for its own taxon.
+    indexCache.clear()
+    rawPageCache.clear()
+    rawReturnPage = 1
+    downloadError.value = ''
+    downloadWarning.value = ''
+    downloadData = null
+    advancedRowsComplete = false
     summaryLoaded.value = false
     hasExcludedAssociations.value = false
     standardReady.value = false
@@ -812,13 +1141,16 @@ onMounted(() => {
     rawLoadState.value = 'idle'
     summaryAsSubjectRows.value = []
     summaryAsObjectRows.value = []
+    standardAsSubjectRows.value = []
+    standardAsObjectRows.value = []
+    standardHasExcluded.value = false
     selectedRelationships.value = []
     relationshipPreferences.value = readSessionRelationshipPreferences()
     standardTaxa.value = { otuById: new Map(), dwcBySpecimen: new Map() }
     selectedGroup.value = null
     forcedSummary.value = false
     biologicalAssociations.value = []
-    pagination.value = { page: 1, per: props.per, total: 0 }
+    pagination.value = { page: 1, per: rawPer.value, total: 0 }
     loadCurrentView()
   }, { immediate: true })
 })
@@ -837,6 +1169,7 @@ function setSelectedRelationships(selected) {
   writeSessionRelationshipPreferences(relationshipPreferences.value)
   selectedGroup.value = null
   forcedSummary.value = false
+  rawReturnPage = 1
   return refreshExpertRelationships()
 }
 
@@ -847,34 +1180,66 @@ function refreshExpertRelationships() {
   selectedGroup.value = null
   forcedSummary.value = false
   biologicalAssociations.value = []
-  pagination.value = { page: 1, per: props.per, total: 0 }
+  pagination.value = { page: 1, per: rawPer.value, total: 0 }
   return loadCurrentView()
 }
 
 /**
  * Restoring the saved view belongs on mount, not in the ref's initial value:
  * the server renders this panel too, and it has no browser storage to read.
- * Starting both renders in the Field Assistant keeps hydration in step, and
- * the mount below switches the view before the first request goes out, so a
- * restored Advanced does not load the Field Assistant's index first.
+ * Starting both renders in the default view (Raw data, DEFAULT_VIEW_MODE)
+ * keeps hydration in step, and the mount below switches the view before the
+ * first request goes out, so a restored Advanced or Field Assistant does not
+ * load the default view's data first.
  */
 function restoreViewMode() {
   viewMode.value = readViewMode()
+  groupBy.value = readRawGroupBy()
+  rawPer.value = readRawPerPage(props.per)
+  pagination.value = { ...pagination.value, per: rawPer.value }
+}
+
+/**
+ * Change Raw data's page size and keep the first visible record in view, as
+ * Advanced does: record 51 at 50 per page is on page 1 at 100 per page.
+ */
+function setRawPerPage(per) {
+  if (!RAW_PAGE_SIZES.includes(per) || per === pagination.value.per) return
+  const firstRecord = (pagination.value.page - 1) * pagination.value.per
+  rawPer.value = per
+  writeRawPerPage(per)
+  pagination.value = { ...pagination.value, per, page: Math.floor(firstRecord / per) + 1 }
+  return loadBiologicalAssociations(pagination.value.page)
 }
 
 function setViewMode(mode) {
-  if (viewMode.value === mode) return
+  // A drilldown out of the Field Assistant already shows Raw data's table, so
+  // the Raw data button has to leave the drilldown for Raw data's own records
+  // rather than do nothing (review 2026-12-08, finding 5).
+  if (viewMode.value === mode && !selectedGroup.value?.fromStandard) return
+  ++groupSelectionToken
+  // Raw data comes back on the page it was left on (ts, 2026-12-08); the page
+  // of a drilled-down group does not outlive the group.
+  if (viewMode.value === 'expert' && !selectedGroup.value) rawReturnPage = pagination.value.page
   viewMode.value = mode
   writeViewMode(mode)
   selectedGroup.value = null
   forcedSummary.value = false
-  pagination.value = { page: 1, per: props.per, total: 0 }
+  pagination.value = { page: mode === 'expert' ? rawReturnPage : 1, per: rawPer.value, total: 0 }
   activeCitation.value = null
   advancedMetadataError.value = ''
   failedAdvancedCitation.value = null
   failedAdvancedMetadata.value = null
   viewer.images = []
   rawLoadState.value = 'idle'
+  return loadCurrentView()
+}
+
+// The error line's Retry: ask TaxonWorks again, not the index cache or the
+// pages Raw data keeps.
+function retryCurrentView() {
+  indexCache.clear()
+  rawPageCache.clear()
   return loadCurrentView()
 }
 
@@ -931,7 +1296,7 @@ async function ensureSummary(requestId) {
   const isCurrent = () => requestId === loadRequestId
   const indexes = await loadSummaryIndexes(
     taxonId,
-    makeAPIRequest,
+    indexApi,
     isCurrent,
     // The index is the summary's own data, so read it in as few requests as the
     // server allows: every extra page is a round trip before anything appears.
@@ -943,7 +1308,7 @@ async function ensureSummary(requestId) {
   )
   if (!indexes || !isCurrent()) return null
   const { rows, subjectIds, objectIds } = indexes
-  const otuById = new Map(standardTaxa.value.otuById)
+  const otuById = knownOtus(advancedTaxa.value.otuById, standardTaxa.value.otuById)
   const participantIds = list => [...new Set(list
     .flatMap(row => ['subject', 'object'].map(side => participantOtuId(row, side)))
     .filter(Boolean).map(String))]
@@ -1003,16 +1368,14 @@ async function loadStandardView() {
   standardIndexComplete.value = false
   standardIndexError.value = ''
   standardReady.value = false
-  // The two row refs are not cleared here. On a flat rank they are
-  // ensureSummary's own cache, so emptying them first made it hand back two
-  // empty lists: after a visit to Raw data, which is what fills them, the
-  // Field Assistant then said "No records found." for a taxon the index does
-  // hold. standardReady above already hides the table while this runs, and a
-  // change of taxon clears both refs in its own watcher.
+  // Raw data's summary refs are only read here (ensureSummary's cache on a
+  // species page), never written: the result goes to the Field Assistant's
+  // own standardAs*Rows. standardReady above hides the table while this runs,
+  // and a change of taxon clears all of them in its own watcher.
   try {
-    let result = isFlatRank.value
+    let result = isSpeciesRankPage.value
       ? await ensureSummary(requestId)
-      : await loadDirectionalStandardSummary(props.taxonId, makeAPIRequest, isCurrent, undefined,
+      : await loadDirectionalStandardSummary(props.taxonId, indexApi, isCurrent, undefined,
         issue => { if (isCurrent()) standardIndexError.value = issue })
     if (!result || !isCurrent()) return
 
@@ -1023,7 +1386,7 @@ async function loadStandardView() {
       makeAPIRequest,
       otuId => fetchDwcForOtu(otuId, standardDwcErrors),
       isCurrent,
-      result.otuById || standardTaxa.value.otuById
+      knownOtus(advancedTaxa.value.otuById, result.otuById || standardTaxa.value.otuById)
     )
     if (!data || !isCurrent()) return
     if (standardDwcErrors.size) {
@@ -1059,14 +1422,10 @@ async function loadStandardView() {
     const byId = new Map(preparedRows.map(row => [String(row.id), row]))
     const asSubject = result.asSubject.map(row => byId.get(String(row.id)) || row)
     const asObject = result.asObject.map(row => byId.get(String(row.id)) || row)
-    summaryAsSubjectRows.value = asSubject
-    summaryAsObjectRows.value = asObject
+    standardAsSubjectRows.value = asSubject
+    standardAsObjectRows.value = asObject
     standardTaxa.value = data
-    hasExcludedAssociations.value = result.hasExcluded || false
-    selectedRelationships.value = selectedRelationshipsForOptions(
-      relationshipOptions.value,
-      relationshipPreferences.value
-    )
+    standardHasExcluded.value = result.hasExcluded || false
     standardIndexComplete.value = true
     standardReady.value = true
     standardLoadState.value = 'ready'
@@ -1087,6 +1446,8 @@ async function loadStandardView() {
 }
 
 function retryStandardView() {
+  indexCache.clear() // a retry asks TaxonWorks again, also for a degraded index
+  rawPageCache.clear()
   standardReady.value = false
   standardLoadState.value = 'idle'
   standardIndexError.value = ''
@@ -1097,6 +1458,19 @@ function retryStandardView() {
 async function loadAdvancedView() {
   if (advancedReady.value && advancedLoadState.value === 'ready') return
   await loadAdvancedRows()
+}
+
+/** The records Advanced reads, and the download with it: this OTU on a species
+ * page, otherwise the taxon and its descendants. */
+function advancedScopeParams() {
+  const expand = coordinatify.value ? { 'otu_query[coordinatify]': true } : {}
+  return isSpeciesRankPage.value
+    ? { ...expand, 'otu_query[otu_id][]': props.otuId }
+    : {
+        ...expand,
+        'otu_query[taxon_name_id][]': props.taxonId,
+        'otu_query[descendants]': true
+      }
 }
 
 /**
@@ -1127,18 +1501,12 @@ async function loadAdvancedRows() {
   // `advancedLoadState` is what signals loading; the taxon watcher still resets
   // rows on a real change.
   loadError.value = ''
+  let rowsComplete = true
   try {
-    const expand = coordinatify.value ? { 'otu_query[coordinatify]': true } : {}
-    const scope = isFlatRank.value
-      ? { ...expand, 'otu_query[otu_id][]': props.otuId }
-      : {
-          ...expand,
-          'otu_query[taxon_name_id][]': props.taxonId,
-          'otu_query[descendants]': true
-        }
+    const scope = advancedScopeParams()
     const data = await fetchAllAssociationPages(
       (page, per) => {
-        const request = () => makeAPIRequest.get('/biological_associations/basic', {
+        const request = () => indexApi.get('/biological_associations/basic', {
           params: { ...scope, per, page, extend: legacyBasicExtend }
         })
         // The package's request store expects one axios response per panel and
@@ -1152,7 +1520,10 @@ async function loadAdvancedRows() {
       row => row.id,
       STANDARD_SUMMARY_PAGE_SIZE,
       // Keep the first anomaly: it is the one that explains the rest.
-      issue => { if (isCurrent() && !advancedMetadataError.value) advancedMetadataError.value = issue },
+      issue => {
+        if (!isHarmlessIndexIssue(issue)) rowsComplete = false
+        if (isCurrent() && !advancedMetadataError.value) advancedMetadataError.value = issue
+      },
       ADVANCED_MAX_ROWS
     )
     if (!data || !isCurrent()) return
@@ -1180,6 +1551,7 @@ async function loadAdvancedRows() {
         // TaxonName has left. Pure, so it costs nothing.
         rows = fillAssociationFamilies(data, taxa.otuById, new Map(), data)
       } catch (metadataError) {
+        rowsComplete = false
         if (isCurrent()) {
           advancedMetadataError.value = 'Some taxonomy could not be loaded.'
           failedAdvancedMetadata.value = {}
@@ -1189,6 +1561,7 @@ async function loadAdvancedRows() {
     }
     if (!isCurrent()) return
     advancedRows.value = rows
+    advancedRowsComplete = rowsComplete
     advancedReady.value = true
     advancedLoadState.value = 'ready'
   } catch (error) {
@@ -1232,14 +1605,16 @@ async function loadAdvancedTaxa(ids) {
   if (viewMode.value !== 'advanced') return null
   const requestId = ++advancedTaxaRequestId
   const wanted = [...new Set(ids.map(String))]
-  const missing = wanted.filter(id => !advancedTaxa.value.otuById.has(id))
-  if (!missing.length) return advancedTaxa.value
+  if (wanted.every(id => advancedTaxa.value.otuById.has(id))) return advancedTaxa.value
+  // OTUs the Raw data summary or the Field Assistant already loaded count as
+  // loaded; resolveAcceptedNames below completes their accepted names.
+  const otuById = knownOtus(standardTaxa.value.otuById, advancedTaxa.value.otuById)
+  const missing = wanted.filter(id => !otuById.has(id))
 
   const isCurrent = () => requestId === advancedTaxaRequestId && viewMode.value === 'advanced'
   try {
-    const otus = await loadOtusByIds(missing, makeAPIRequest, isCurrent, 3)
+    const otus = missing.length ? await loadOtusByIds(missing, makeAPIRequest, isCurrent, 3) : []
     if (!otus || !isCurrent()) return null
-    const otuById = new Map(advancedTaxa.value.otuById)
     for (const otu of otus) otuById.set(String(otu.id), otu)
     // The same resolution every view runs, so an OTU filed under an older name
     // still shows the name in current use and links to the right OTU page.
@@ -1296,14 +1671,17 @@ async function showAdvancedCitations({ associationId, citationId, full = '' }) {
     const entries = citations.get(associationId) || []
     // The table's fallback button carries no citation id — it renders the
     // /basic summary string rather than an individual reference. Show the
-    // record just fetched instead of letting a String(null) lookup miss and
-    // falling through to the summary rows, which are empty when Advanced was
-    // opened directly.
+    // record just fetched instead of letting a String(null) lookup miss.
+    // Without one, the summary string comes from Advanced's own index rows,
+    // which are always there while Advanced is: Raw data's summary rows are
+    // empty unless Raw data was opened, and the Field Assistant keeps its own
+    // since 2026-12-08 (second review, 2026-12-09).
     const match = citationId == null
       ? null
       : entries.find(entry => String(entry.id) === String(citationId))
-    activeCitation.value = match || entries[0]
-      || { full: allAssociationRows.value.find(row => row.id === associationId)?.citations || '' }
+    const indexRow = [...advancedRows.value, ...allAssociationRows.value]
+      .find(row => String(row.id) === String(associationId))
+    activeCitation.value = match || entries[0] || { full: indexRow?.citations || '' }
   } catch (error) {
     if (requestId === loadRequestId) {
       advancedMetadataError.value = 'The references could not be loaded.'
@@ -1314,7 +1692,11 @@ async function showAdvancedCitations({ associationId, citationId, full = '' }) {
 
 function retryAdvancedMetadata() {
   if (failedAdvancedCitation.value) return showAdvancedCitations(failedAdvancedCitation.value)
-  if (failedAdvancedMetadata.value) return loadAdvancedRows()
+  if (failedAdvancedMetadata.value) {
+    indexCache.clear()
+    rawPageCache.clear()
+    return loadAdvancedRows()
+  }
 }
 
 /** The old citation modal fetched one association lazily, with scalar object
@@ -1337,6 +1719,32 @@ async function fetchLegacyCitations(associationId, requestId) {
   return result
 }
 
+/**
+ * Raw data's Group by: Family and Genus are the summary, built from the index
+ * already in hand; None pages through every record like a genus page (ts,
+ * 2026-12-08). The choice is saved for the browser session, like the view and
+ * the page size (writeRawGroupBy, viewModePreference.js).
+ */
+function setGroupBy(value) {
+  if (groupBy.value === value || !RAW_GROUP_BY.includes(value)) return
+  const fromTable = groupBy.value === 'none'
+  groupBy.value = value
+  writeRawGroupBy(value)
+  if (viewMode.value !== 'expert' || !canGroup.value) return
+  if (value === 'none') {
+    pagination.value = { page: 1, per: rawPer.value, total: 0 }
+    // Loads the index first if it is not in yet, then the page.
+    return loadCurrentView()
+  }
+  if (fromTable && summaryLoaded.value) {
+    // Back to the summary: a page still loading for the table is dropped.
+    ++loadRequestId
+    isLoading.value = false
+    loadError.value = ''
+    rawLoadState.value = 'ready'
+  }
+}
+
 async function showStandardRecords(group) {
   // A drilldown is a round trip -- its back button returns to the Field
   // Assistant -- so it opens Raw data without saving it as the chosen view.
@@ -1352,7 +1760,7 @@ async function selectGroup(group) {
   // selection before the Raw request starts. A scalar token is stable across
   // that proxy conversion and also lets a newer click supersede an older one.
   selectedGroup.value = { ...group, ids: [...(group.ids || [])] }
-  pagination.value = { page: 1, per: props.per, total: group.count }
+  pagination.value = { page: 1, per: rawPer.value, total: group.count }
   if (selectionToken !== groupSelectionToken) return
   const refreshed = group.detailKey
     ? [...standardAsSubject.value, ...standardAsObject.value]
@@ -1360,7 +1768,7 @@ async function selectGroup(group) {
     : null
   if (refreshed) {
     selectedGroup.value = { ...group, ...refreshed, key: group.key }
-    pagination.value = { page: 1, per: props.per, total: refreshed.count }
+    pagination.value = { page: 1, per: rawPer.value, total: refreshed.count }
   }
   if (selectionToken !== groupSelectionToken) return
   return loadBiologicalAssociations(1)
@@ -1409,7 +1817,7 @@ async function fetchMetadata(url, requestId) {
   ) || []
 }
 
-async function fetchDepictions(associationIds, requestId) {
+async function fetchDepictions(associationIds, requestId, onGap = () => {}) {
   if (!associationIds.length) return new Map()
 
   const depictionParams = new URLSearchParams()
@@ -1445,7 +1853,7 @@ async function fetchDepictions(associationIds, requestId) {
           image.source = { label: sanitizeAndLinkifyHtml(src.label) }
         }
       }
-    } catch { /* source unavailable */ }
+    } catch { onGap() /* source unavailable: the images show without it */ }
   }
   return result
 }
@@ -1545,11 +1953,15 @@ async function fetchBasic(url, params) {
   return new Map(data.map((row) => [row.id, row]))
 }
 
-async function enrichExpertFamilies(basicMap, requestId) {
+async function enrichExpertFamilies(basicMap, requestId, onGap = () => {}) {
   const isCurrent = () => requestId === loadRequestId
+  // The Field Assistant's rows carry the families it filled in, so they help
+  // as hints too.
   const familyRows = [
     ...summaryAsSubjectRows.value,
-    ...summaryAsObjectRows.value
+    ...summaryAsObjectRows.value,
+    ...standardAsSubjectRows.value,
+    ...standardAsObjectRows.value
   ]
   const otuById = new Map([
     ...standardTaxa.value.otuById,
@@ -1573,6 +1985,7 @@ async function enrichExpertFamilies(basicMap, requestId) {
     // is unavailable; only the Standard summary treats this as a warning at
     // its own transaction boundary.
     reportLoadError(error, { view: 'raw', phase: 'optional classification', route: '/taxon_names' })
+    onGap()
     return basicMap
   }
   if (!rows || !isCurrent()) return null
@@ -1586,6 +1999,7 @@ async function enrichExpertFamilies(basicMap, requestId) {
     // Same boundary as the classification above: a record still reads correctly
     // under the name it was entered with, so Raw data renders without this.
     reportLoadError(error, { view: 'raw', phase: 'optional accepted names', route: '/otus' })
+    onGap()
   }
   if (!isCurrent()) return null
 
@@ -1600,10 +2014,28 @@ let loadRequestId = 0
 
 async function loadBiologicalAssociations(page = 1) {
   const requestId = ++loadRequestId
+  // A page shown before, with the same size, relationships and group, comes
+  // back from memory at once: no request, no spinner (ts, 2026-12-08).
+  const cacheKey = rawPageKey(page)
+  const cached = rawPageCache.get(cacheKey)
+  if (cached) {
+    loadError.value = ''
+    pagination.value = { ...cached.pagination }
+    biologicalAssociations.value = cached.rows
+    rawLoadState.value = 'ready'
+    isLoading.value = false
+    return
+  }
   isLoading.value = true
   rawLoadState.value = 'loading'
   biologicalAssociations.value = []
   loadError.value = ''
+  // Set when an optional part of the page fell back to less -- a specimen
+  // without its locality, a name without its family or accepted name, an OTU
+  // link to itself. The page still shows, as before, but is not kept in
+  // rawPageCache, so the next visit asks again (review 2026-12-08, finding 6).
+  let pageHasGaps = false
+  const markGap = () => { pageHasGaps = true }
 
   try {
     // The full endpoint filters by relationship id, while /basic exposes the
@@ -1623,7 +2055,7 @@ async function loadBiologicalAssociations(page = 1) {
         relationshipIdsByName.value
       )
       if (!relationshipIds.length) {
-        pagination.value = { page: 1, per: props.per, total: 0 }
+        pagination.value = { page: 1, per: rawPer.value, total: 0 }
         rawLoadState.value = 'ready'
         return
       }
@@ -1632,12 +2064,12 @@ async function loadBiologicalAssociations(page = 1) {
     let scope = scopeQueryString(relationshipIds)
     let visibleTotal = null
     let requestPage = page
-    if (hasExcludedAssociations.value) {
+    if (rawHasExcluded()) {
       // Remove unnamed OTUs before slicing. Query only this page's IDs so the
       // full endpoint cannot bring excluded rows back or leave holes in pages.
       const groupIds = selectedGroup.value && new Set(selectedGroup.value.ids)
       const candidates = selectedGroup.value?.fromStandard
-        ? allAssociationRows.value
+        ? allStandardRows.value
         : filterRowsByRelationships(allAssociationRows.value, selectedRelationships.value)
       const eligible = candidates.filter(row => !groupIds || groupIds.has(row.id))
       visibleTotal = eligible.length
@@ -1667,14 +2099,14 @@ async function loadBiologicalAssociations(page = 1) {
     const associationIds = data.map((d) => d.id)
 
     const [depictionsMap, distributionsMap, citationsMap, rawBasicMap] = await Promise.all([
-      fetchDepictions(associationIds, requestId),
+      fetchDepictions(associationIds, requestId, markGap),
       fetchDistributions(associationIds, requestId),
       fetchCitations(associationIds, requestId),
       fetchBasic(`/biological_associations/basic?${scope}`, params)
     ])
 
     if (requestId !== loadRequestId) return
-    const basicMap = await enrichExpertFamilies(rawBasicMap, requestId)
+    const basicMap = await enrichExpertFamilies(rawBasicMap, requestId, markGap)
     if (!basicMap || requestId !== loadRequestId) return
 
     // Pre-fetch DWC records for CO/FO subjects/objects (grouped by OTU to
@@ -1697,9 +2129,10 @@ async function loadBiologicalAssociations(page = 1) {
       }
     }
     const localityByCoId = new Map()
+    const dwcErrors = new Set()
     await Promise.all(
       [...specimensByOtuId.entries()].map(async ([otuId, specimens]) => {
-        const records = await fetchDwcForOtu(otuId)
+        const records = await fetchDwcForOtu(otuId, dwcErrors, 'raw')
         for (const specimen of specimens) {
           // dwc.json also carries AssertedDistribution rows and could hold a
           // CO and FO sharing a numeric id — match on both id and type.
@@ -1727,12 +2160,19 @@ async function loadBiologicalAssociations(page = 1) {
       })
     )
 
+    if (dwcErrors.size) markGap()
+
     // Name + link target of every participant that is an OTU, from the OTU
-    // records already loaded for this page where there is one.
+    // records already loaded for this page where there is one. The resolver
+    // never fails -- it names an OTU from its tag instead -- so its requests
+    // are watched here to know whether that happened. A lookup another panel
+    // started and that fails is not seen this way; _shared/otuLink.js stays
+    // as it is (ts, 2026-12-09), so that rare case is accepted.
     const otuLinkByOtuId = await resolveOtuLinks(
       data.flatMap((item) => [item.subject, item.object])
         .filter((e) => e?.base_class === 'Otu')
-        .map((e) => expertOtuById.get(String(e.id)) || e)
+        .map((e) => expertOtuById.get(String(e.id)) || e),
+      { request: (url, config) => makeAPIRequest.get(url, config).catch(error => { markGap(); throw error }) }
     )
 
     const associations = data.map((item) =>
@@ -1757,6 +2197,7 @@ async function loadBiologicalAssociations(page = 1) {
     }
     biologicalAssociations.value = associations
     rawLoadState.value = 'ready'
+    if (!pageHasGaps) rememberRawPage(cacheKey, { rows: associations, pagination: { ...pagination.value } })
 
   } catch (e) {
     if (requestId === loadRequestId) {
@@ -1792,7 +2233,7 @@ async function loadBiologicalAssociations(page = 1) {
   line-height: var(--text-sm--line-height);
 }
 
-/* VPagination marks the current page with `bg-primary`. In the dark theme
+/* VPagination (and AssociationPagination, its copy) marks the current page with `bg-primary`. In the dark theme
    `--tp-primary` is rgb(23,23,23) on a rgb(38,38,38) card -- a contrast of
    1.2:1, so the selected page reads as unselected. `--color-secondary` is the
    accent both themes define for exactly this and stays legible in either. */
@@ -1804,4 +2245,8 @@ async function loadBiologicalAssociations(page = 1) {
 :deep(.tp-pagination button) {
   border-color: color-mix(in oklab, var(--color-base-content) 20%, transparent);
 }
+/* The page-size box: the browser's own arrow 4 px from the right border
+   instead of SelectInput's 12 px (px-3), so it sits closer to the number
+   (ts, 2026-12-08). Same rule in AdvancedAssociationsTable.vue. */
+.page-size-select { padding-right: 0.25rem; }
 </style>

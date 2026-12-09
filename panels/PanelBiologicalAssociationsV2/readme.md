@@ -526,7 +526,23 @@ dropped without a word (`isHarmlessIndexIssue`).
 
 A second press on the same taxon reuses everything and makes no request. After
 a failure, what did arrive (annotation kinds, specimen records) is kept, and
-the next press asks only for the rest. The
+the next press asks only for the rest. After a press whose index had a warning,
+the next press reads the index again (and with it the annotations, which are
+per record); specimen records already in hand are kept. The row cap is the
+exception: reading again would stop at the same row, so that index is reused.
+
+A file is only saved complete (ts, 2026-12-09): if any specimen's DwC record
+cannot be loaded, no file is written and the line beside the button offers a
+Retry, rather than a file with holes in its locality, date and collector
+columns. The same holds for annotations.
+
+A download belongs to the taxon it was started for (ts, 2026-12-09). It
+carries on when the reader moves to another taxon or leaves the panel, and its
+file is saved when it is ready, named after that taxon; scope and file name
+are read when the button is pressed. The button spins only on that taxon's
+page, so another taxon can be downloaded meanwhile. A failure of a download
+for a taxon no longer on screen shows no message (it would sit beside another
+taxon's button). The
 columns (`associationExport.js`, tested in `associationExport.test.js`): the
 TaxonWorks association ID; for Subject and Object the current name with
 authorship, the name as recorded (the synonym the record was entered under,
@@ -569,8 +585,12 @@ what another view already has:
   page it was left on after a visit to another view (not for a drilled-down
   group; a new relationship selection starts at page 1 again). A page whose
   optional parts fell back to less (a specimen inventory, families, accepted
-  names, image sources or OTU links that failed) is shown but not kept, and
-  every Retry empties the store, so a gap is not served again from memory.
+  names, image sources or OTU links whose own requests failed) is shown but
+  not kept. An OTU-link lookup another panel started and that fails is not
+  noticed: `_shared/otuLink.js` is left unchanged on purpose (ts, 2026-12-09),
+  so that rare page may stay in memory with fallback names until a Retry or a
+  change of taxon. Every Retry empties the store, so a gap is not served
+  again from memory.
 - **Field Assistant and Raw data keep their own rows**: the Field Assistant
   stores its index in `standardAsSubjectRows`/`standardAsObjectRows` and
   `standardHasExcluded`. Until 2026-12-08 it wrote over Raw data's

@@ -861,16 +861,25 @@ function knownOtus(...maps) {
 // specimens' DwC records (locality, collector, date) from /dwc_occurrences.
 // Whatever a press loaded is kept for the next press on the same taxon, also
 // after a failure, so a retry only asks for what is still missing.
-const panelDownloading = ref(false)
+//
+// A download belongs to the taxon it was started for, not to the page on
+// screen: it carries on when the reader moves to another taxon or leaves the
+// panel, and saves its file when it is ready (ts, 2026-12-09). Everything it
+// needs from the page is read when the button is pressed.
+const runningDownloads = ref(new Set()) // keys `${taxonId}:${otuId}` with a download under way
+const currentDownloadKey = () => `${props.taxonId}:${props.otuId}`
+// The button spins only for the taxon on screen.
+const panelDownloading = computed(() => runningDownloads.value.has(`${props.taxonId}:${props.otuId}`))
 const downloadError = ref('')
 const downloadWarning = ref('')
-let downloadRequestId = 0
-// { key, index, metadata, dwc, dwcKnown } for the current taxon. `dwc` is set
-// once every specimen arrived; `dwcKnown` holds what arrived so far.
+// { key, index, metadata, dwc, dwcKnown } for the taxon on screen. `dwc` is
+// set once every specimen arrived; `dwcKnown` holds what arrived so far.
 let downloadData = null
 const downloadTitle = computed(() => panelDownloading.value ? 'Preparing download…'
   : downloadError.value ? `${downloadError.value} Click to try again.`
   : 'Download all biological associations of this taxon and the taxa below it (TSV)')
+// fetchAllAssociationPages' issue when ADVANCED_MAX_ROWS stopped the reading.
+const CAPPED_ISSUE = /^Only the first (\d+) records were read/
 
 /** The records the download covers: the taxon and its descendants with their
  * nomenclatural coordinates. An OTU page without a TaxonName has only itself. */
@@ -884,14 +893,20 @@ function downloadScopeParams() {
 /** The index rows with names and classification, plus any warning about the
  * index. Advanced's when it read exactly these records and nothing in them is
  * known to be missing; otherwise loaded here the same way, without touching
- * the Advanced view's own state. */
-async function loadDownloadIndex(isCurrent) {
-  const scope = downloadScopeParams()
-  if (advancedReady.value && advancedRows.value.length && advancedRowsComplete
+ * the Advanced view's own state. `reread` asks TaxonWorks again instead of
+ * taking the index from memory (after a press that saw a warning). The
+ * Advanced check runs before the first await, while the page is still the
+ * one the button was pressed on. */
+async function loadDownloadIndex(scope, { reread = false } = {}) {
+  if (!reread && advancedReady.value && advancedRows.value.length && advancedRowsComplete
     && JSON.stringify(advancedScopeParams()) === JSON.stringify(scope)) {
     return { rows: advancedRows.value, otuById: advancedTaxa.value.otuById,
-      classification: advancedClassification.value, warning: '' }
+      classification: advancedClassification.value, warning: '', rereadable: false }
   }
+  // The memoised index (indexRequestCache.js) would hand back the same
+  // incomplete pages; a Retry in any view empties it the same way.
+  if (reread) indexCache.clear()
+  const isCurrent = () => true // a download is never superseded, see above
   // Repeated rows are dropped and cost nothing (isHarmlessIndexIssue). Any
   // other issue still gives a file, with the first issue shown beside the
   // button -- a labelled partial list, as Advanced shows it.
@@ -902,44 +917,55 @@ async function loadDownloadIndex(isCurrent) {
     }),
     isCurrent, row => row.id, STANDARD_SUMMARY_PAGE_SIZE,
     issue => { if (!isHarmlessIndexIssue(issue)) warning ||= issue }, ADVANCED_MAX_ROWS)
-  if (!data || !isCurrent()) return null
+  if (!data) return null
+  // The next press reads the index again after a warning, unless the warning
+  // is the row cap: reading again would stop at the same row.
+  const rereadable = !!warning && !CAPPED_ISSUE.test(warning)
   const otuIds = [...new Set(data.flatMap(row =>
     ['subject', 'object'].map(side => participantOtuId(row, side))).filter(Boolean).map(String))]
   // OTUs another view already loaded are not asked for again.
   const otuById = knownOtus(standardTaxa.value.otuById, advancedTaxa.value.otuById)
-  if (!otuIds.length) return { rows: data, otuById, classification: new Map(), warning }
+  if (!otuIds.length) return { rows: data, otuById, classification: new Map(), warning, rereadable }
   const missing = otuIds.filter(id => !otuById.has(id))
   const otus = missing.length ? await loadOtusByIds(missing, makeAPIRequest, isCurrent, 3) : []
-  if (!otus || !isCurrent()) return null
+  if (!otus) return null
   for (const otu of otus) otuById.set(String(otu.id), otu)
-  if (!await resolveAcceptedNames(otuById, otuIds, makeAPIRequest, isCurrent) || !isCurrent()) return null
+  if (!await resolveAcceptedNames(otuById, otuIds, makeAPIRequest, isCurrent)) return null
   const classification = await loadAdvancedClassificationFor(data, otuById, isCurrent)
-  if (!classification || !isCurrent()) return null
-  return { rows: fillAssociationFamilies(data, otuById, new Map(), data), otuById, classification, warning }
+  if (!classification) return null
+  return { rows: fillAssociationFamilies(data, otuById, new Map(), data), otuById, classification, warning, rereadable }
 }
 
 /** The index warning as the line beside the button reads it. */
 function downloadIndexWarning(issue) {
   if (!issue) return ''
-  const capped = issue.match(/^Only the first (\d+) records were read/)
+  const capped = issue.match(CAPPED_ISSUE)
   return capped ? `The file holds the first ${capped[1]} records only.` : `The file may be incomplete: ${issue}`
 }
 
 async function downloadAllAssociations() {
-  if (panelDownloading.value) return
-  const key = `${props.taxonId}:${props.otuId}`
-  const requestId = ++downloadRequestId
-  const isCurrent = () => requestId === downloadRequestId && key === `${props.taxonId}:${props.otuId}`
-  panelDownloading.value = true
+  const key = currentDownloadKey()
+  if (runningDownloads.value.has(key)) return
+  // Everything the download takes from the page, read now: the reader may be
+  // on another taxon by the time the file is ready.
+  const scope = downloadScopeParams()
+  const fileLabel = props.taxon?.cached || props.taxon?.name || props.otu?.name || `otu ${props.otuId}`
+  const onScreen = () => key === currentDownloadKey()
+  const isCurrent = () => true
+  runningDownloads.value.add(key)
   downloadError.value = ''
   downloadWarning.value = ''
   try {
-    const index = (downloadData?.key === key && downloadData.index) || await loadDownloadIndex(isCurrent)
-    if (!index || !isCurrent()) return
-    if (downloadData?.key !== key || downloadData.index !== index) {
-      downloadData = { key, index, metadata: {}, dwc: null, dwcKnown: new Map() }
-    }
-    const saved = downloadData
+    const previous = downloadData?.key === key ? downloadData : null
+    const reread = !!previous?.index?.rereadable
+    const index = (!reread && previous?.index) || await loadDownloadIndex(scope, { reread })
+    if (!index) return
+    // A new index starts its annotations afresh (they are per record), but
+    // the specimen records already in hand stay valid.
+    const saved = previous?.index === index ? previous
+      : { key, index, metadata: {}, dwc: null,
+          dwcKnown: new Map([...(previous?.dwcKnown || []), ...(previous?.dwc || [])]) }
+    if (onScreen()) downloadData = saved
     // Annotations Advanced loaded for these same rows count as loaded.
     const fromAdvanced = index.rows === advancedRows.value ? advancedTable.value?.metadata || {} : {}
     const metadata = { ...fromAdvanced, ...saved.metadata }
@@ -954,7 +980,7 @@ async function downloadAllAssociations() {
     const [annotations, specimens] = await Promise.allSettled([
       mapWithConcurrency(missing, 2, async kind => {
         const result = await loadAdvancedMetadata(ids, kind, makeAPIRequest, isCurrent, advancedSourceCache)
-        if (result && isCurrent()) metadata[kind] = saved.metadata[kind] = result
+        if (result) metadata[kind] = saved.metadata[kind] = result
         return kind
       }, isCurrent),
       saved.dwc ? Promise.resolve(saved.dwc)
@@ -963,7 +989,6 @@ async function downloadAllAssociations() {
             onError: error => { specimenError ||= error }
           })
     ])
-    if (!isCurrent()) return
     if (specimens.status === 'fulfilled' && specimens.value) {
       if (specimenError) saved.dwcKnown = specimens.value
       else saved.dwc = specimens.value
@@ -972,27 +997,30 @@ async function downloadAllAssociations() {
     if (specimens.status === 'rejected') throw specimens.reason
     if (!annotations.value || !specimens.value) return
     if (missing.some(kind => !metadata[kind])) throw new Error('Some annotations could not be loaded.')
+    // A file is only written complete (ts, 2026-12-09): without every
+    // specimen's record its locality, date and collector columns would have
+    // holes, so the download stops and offers a Retry instead.
     if (specimenError) {
-      downloadError.value = 'Some specimen records could not be loaded.'
+      if (onScreen()) downloadError.value = 'Some specimen records could not be loaded.'
       reportLoadError(specimenError, { view: 'download', phase: 'specimens', route: '/dwc_occurrences' })
       return
     }
     const cells = associationExportCells(index.rows, { otuById: index.otuById, dwcBySpecimen: saved.dwc },
       metadata, index.classification)
-    const name = [props.taxon?.cached || props.taxon?.name || props.otu?.name || `otu ${props.otuId}`,
-      new Date().toISOString().slice(0, 10)].join(' ').replace(/[^\p{L}\p{N}-]+/gu, '_').replace(/^_+|_+$/g, '')
+    const name = [fileLabel, new Date().toISOString().slice(0, 10)].join(' ')
+      .replace(/[^\p{L}\p{N}-]+/gu, '_').replace(/^_+|_+$/g, '')
     // The byte order mark (\uFEFF) makes Excel read the file as UTF-8, so
     // authors such as Schönherr keep their umlaut.
     downloadFile('\uFEFF' + associationTsv(cells), `biological_associations_${name}.tsv`,
       'text/tab-separated-values;charset=utf-8')
-    downloadWarning.value = downloadIndexWarning(index.warning)
+    if (onScreen()) downloadWarning.value = downloadIndexWarning(index.warning)
   } catch (error) {
-    if (isCurrent()) {
-      downloadError.value = 'The download could not be prepared.'
-      reportLoadError(error, { view: 'download', phase: 'download', route: '' })
-    }
+    // A download for a taxon no longer on screen fails quietly: its message
+    // would sit beside another taxon's button.
+    if (onScreen()) downloadError.value = 'The download could not be prepared.'
+    reportLoadError(error, { view: 'download', phase: 'download', route: '' })
   } finally {
-    if (requestId === downloadRequestId) panelDownloading.value = false
+    runningDownloads.value.delete(key)
   }
 }
 // Raw data's records per page: the `per` prop until the reader picks 50 or
@@ -1086,11 +1114,10 @@ onMounted(() => {
   restoreViewMode()
   watch(() => [props.taxonId, props.otuId], () => {
     ++loadRequestId
-    ++downloadRequestId
+    // A download under way is not stopped: it finishes for its own taxon.
     indexCache.clear()
     rawPageCache.clear()
     rawReturnPage = 1
-    panelDownloading.value = false
     downloadError.value = ''
     downloadWarning.value = ''
     downloadData = null
@@ -1644,14 +1671,17 @@ async function showAdvancedCitations({ associationId, citationId, full = '' }) {
     const entries = citations.get(associationId) || []
     // The table's fallback button carries no citation id — it renders the
     // /basic summary string rather than an individual reference. Show the
-    // record just fetched instead of letting a String(null) lookup miss and
-    // falling through to the summary rows, which are empty when Advanced was
-    // opened directly.
+    // record just fetched instead of letting a String(null) lookup miss.
+    // Without one, the summary string comes from Advanced's own index rows,
+    // which are always there while Advanced is: Raw data's summary rows are
+    // empty unless Raw data was opened, and the Field Assistant keeps its own
+    // since 2026-12-08 (second review, 2026-12-09).
     const match = citationId == null
       ? null
       : entries.find(entry => String(entry.id) === String(citationId))
-    activeCitation.value = match || entries[0]
-      || { full: allAssociationRows.value.find(row => row.id === associationId)?.citations || '' }
+    const indexRow = [...advancedRows.value, ...allAssociationRows.value]
+      .find(row => String(row.id) === String(associationId))
+    activeCitation.value = match || entries[0] || { full: indexRow?.citations || '' }
   } catch (error) {
     if (requestId === loadRequestId) {
       advancedMetadataError.value = 'The references could not be loaded.'
@@ -2135,7 +2165,9 @@ async function loadBiologicalAssociations(page = 1) {
     // Name + link target of every participant that is an OTU, from the OTU
     // records already loaded for this page where there is one. The resolver
     // never fails -- it names an OTU from its tag instead -- so its requests
-    // are watched here to know whether that happened.
+    // are watched here to know whether that happened. A lookup another panel
+    // started and that fails is not seen this way; _shared/otuLink.js stays
+    // as it is (ts, 2026-12-09), so that rare case is accepted.
     const otuLinkByOtuId = await resolveOtuLinks(
       data.flatMap((item) => [item.subject, item.object])
         .filter((e) => e?.base_class === 'Otu')

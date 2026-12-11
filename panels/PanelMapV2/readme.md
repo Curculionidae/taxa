@@ -36,6 +36,10 @@ The original popup showed bare item labels for all feature types. This version r
 - Clicking a citation opens the full reference in a modal overlay
 - Citations are cached at the module level so repeated opens are instant
 
+**Overlapping areas**
+- Leaflet sends a click only to the topmost polygon, so where areas overlap (Russia and European Russia, Germany and Baden-Württemberg) the original popup showed one of them only, and the other could not be reached there. The same is true of the package's own map panel
+- When an area popup opens, `useGeojsonOptions.js` adds the records of every other area polygon under the click point (`utils/overlappingShapes.js`: point in polygon, holes respected, longitude wrapped for clicks on a repeated world copy). Clicked area first, each record once. Marker popups are unchanged
+
 ### Full DarwinCore record modal (`../_shared/DwcTable.vue`)
 
 Clicking a Collection Object or Field Occurrence row in the popup opens a structured modal with all available DwC fields, grouped into sections:
@@ -71,6 +75,7 @@ PanelMapV2/
     useDistributionStore.js  # Pinia store; fetches GeoJSON distribution data
   utils/
     removeDuplicateShapes.js  # Deduplicates features sharing the same geographic shape
+    overlappingShapes.js      # Point in polygon + popup merge for overlapping areas
     makeGeoJSONFeature.js
     makeSegmentedCircle.js
     isRankGroup.js

@@ -32,7 +32,7 @@
         <VButton size="xs" variant="secondary" outline @click="resetFilters">Reset filters and sorting</VButton>
       </div>
     </div>
-    <div ref="tableRoot" class="max-h-[70vh] overflow-auto">
+    <div ref="tableRoot" class="advanced-scroll overflow-auto">
       <VTable class="advanced-associations mx-auto">
         <VTableHeader class="advanced-header normal-case">
           <VTableHeaderRow>
@@ -404,6 +404,17 @@ onBeforeUnmount(() => { disposed = true; ++imageRequest; document.removeEventLis
   );
 }
 :deep(th), :deep(td) { vertical-align: middle; }
+/* The scroll box keeps the column header in view while scrolling through a
+   page. On a phone (narrow, or the low height of a phone held sideways) 70% of
+   the screen left two to nine rows between the header and the page buttons
+   (ts, 2026-12-11), so there the box is as tall as the screen: scrolled into
+   view it fills it, and the page buttons sit above and below it. `svh` is the
+   height with the browser's toolbar shown, so the whole box fits whether the
+   toolbar is shown or not, and it does not change size while scrolling. */
+.advanced-scroll { max-height: 70vh; }
+@media (max-width: 639.98px), (max-height: 499.98px) {
+  .advanced-scroll { max-height: 100svh; }
+}
 /* Less space between the group row and the column row, so the sticky header
    takes less of the scroll box: 4 px on each side of the line between them
    instead of VTableHeaderCell's 12 px (py-3) (ts, 2026-12-08). */

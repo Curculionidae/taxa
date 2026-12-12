@@ -22,7 +22,7 @@ Custom panels each need a `main.js` (registers the panel id) and are wired up in
 
 ### Panel naming
 - `Panel<Name>V2` (`panel:<name>-v2`): a panel we rebuilt ourselves to replace a package panel (PanelMapV2, PanelContentV2, ...).
-- `OverlayPanel<Name>` (`panel:overlay-<name>`): renders the package panel unchanged and only adds things on top of its rendered HTML (curator-mode pencils so far). Never a copy of the package code. Swap it in for the package panel in `config/taxa_page.yml` and leave the original line commented out. See `panels/_shared/curatorMode/readme.md`.
+- `OverlayPanel<Name>` (`panel:overlay-<name>`): renders the package panel unchanged and only changes its rendered HTML (curator-mode pencils; `OverlayPanelNomenclature` removes TaxonWorks UUIDs from type lines). Never a copy of the package code. Swap it in for the package panel in `config/taxa_page.yml` and leave the original line commented out. See `panels/_shared/curatorMode/readme.md`.
 CLI: `taxonpages package list/add/remove/unpack` manages panels and packages.
 
 ### For CLAUDE

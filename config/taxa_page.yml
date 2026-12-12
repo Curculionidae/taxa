@@ -6,7 +6,8 @@ taxa_page:
               subMaxImages: 11
           - panel:overlay-descendants
 #         - panel:descendants
-          - panel:nomenclature
+          - panel:overlay-nomenclature
+#         - panel:nomenclature
           - panel:overlay-nomenclature-references
 #         - panel:nomenclature-references
 #          - panel:type

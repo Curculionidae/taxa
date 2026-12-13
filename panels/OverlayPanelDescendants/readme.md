@@ -4,6 +4,12 @@ The package's built-in descendants panel, unchanged, plus curator-mode pencils. 
 `panel:overlay-descendants`, used instead of `panel:descendants` in `config/taxa_page.yml`.
 Experimental (2026-10-19).
 
+For everyone, only the page's own synonyms and its direct descendants are clickable. Synonyms of
+the descendants (on a genus page: the species' synonyms) and deeper expanded branches read as
+plain text. This is a scoped style in `OverlayPanelDescendants.vue` only: the links stay in the
+HTML (no hydration mismatch, and the curator lookup still reads their hrefs), they just take the
+text colour and ignore clicks. Curator pencils keep working on all of them.
+
 In curator mode (`?curator=1`, see `panels/_shared/curatorMode/`) every taxon name and every
 synonym in the tree gets a pencil linking to its TaxonWorks edit page
 (`/tasks/nomenclature/new_taxon_name?taxon_name_id=…`). For the public it renders exactly

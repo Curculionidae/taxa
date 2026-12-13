@@ -1,5 +1,5 @@
 {
- "updated": "2026-12-12",
+ "updated": "2026-12-13",
  "countries": [
   {
    "key": "afghanistan",
@@ -558,8 +558,8 @@
     13.0811
    ],
    "states": false,
-   "taxa": 101,
-   "records": 106
+   "taxa": 102,
+   "records": 107
   },
   {
    "key": "canada",
@@ -670,8 +670,8 @@
     53.5694
    ],
    "states": true,
-   "taxa": 893,
-   "records": 1762
+   "taxa": 895,
+   "records": 1770
   },
   {
    "key": "christmas-island",
@@ -878,8 +878,8 @@
     5.3753
    ],
    "states": false,
-   "taxa": 392,
-   "records": 444
+   "taxa": 393,
+   "records": 449
   },
   {
    "key": "denmark",
@@ -1054,8 +1054,8 @@
     14.8795
    ],
    "states": false,
-   "taxa": 159,
-   "records": 170
+   "taxa": 160,
+   "records": 171
   },
   {
    "key": "falkland-islands",
@@ -1274,8 +1274,8 @@
     11.1629
    ],
    "states": false,
-   "taxa": 8,
-   "records": 8
+   "taxa": 9,
+   "records": 9
   },
   {
    "key": "gibraltar",
@@ -1563,8 +1563,8 @@
     35.4954
    ],
    "states": false,
-   "taxa": 716,
-   "records": 1167
+   "taxa": 718,
+   "records": 1173
   },
   {
    "key": "indonesia",
@@ -1724,7 +1724,7 @@
    ],
    "states": false,
    "taxa": 571,
-   "records": 652
+   "records": 653
   },
   {
    "key": "kenya",
@@ -1739,8 +1739,8 @@
     5.0304
    ],
    "states": false,
-   "taxa": 297,
-   "records": 422
+   "taxa": 298,
+   "records": 423
   },
   {
    "key": "kiribati",
@@ -2398,8 +2398,8 @@
     15.031
    ],
    "states": false,
-   "taxa": 44,
-   "records": 46
+   "taxa": 45,
+   "records": 47
   },
   {
    "key": "niger",
@@ -2560,8 +2560,8 @@
     37.0545
    ],
    "states": false,
-   "taxa": 96,
-   "records": 114
+   "taxa": 97,
+   "records": 115
   },
   {
    "key": "palau",
@@ -3026,8 +3026,8 @@
     9.996
    ],
    "states": false,
-   "taxa": 16,
-   "records": 16
+   "taxa": 17,
+   "records": 17
   },
   {
    "key": "singapore",
@@ -3203,8 +3203,8 @@
     9.8259
    ],
    "states": false,
-   "taxa": 86,
-   "records": 89
+   "taxa": 87,
+   "records": 90
   },
   {
    "key": "sudan",
@@ -3219,8 +3219,8 @@
     22.227
    ],
    "states": false,
-   "taxa": 19,
-   "records": 19
+   "taxa": 20,
+   "records": 20
   },
   {
    "key": "suriname",
@@ -3491,8 +3491,8 @@
     4.2197
    ],
    "states": false,
-   "taxa": 73,
-   "records": 87
+   "taxa": 74,
+   "records": 88
   },
   {
    "key": "ukraine",
@@ -3652,8 +3652,8 @@
     23.3663
    ],
    "states": false,
-   "taxa": 76,
-   "records": 79
+   "taxa": 77,
+   "records": 80
   },
   {
    "key": "virgin-islands-u-s",
@@ -3738,7 +3738,7 @@
   }
  ],
  "unplaced": {
-  "records": 5586,
-  "taxa": 2290
+  "records": 5593,
+  "taxa": 2293
  }
 }

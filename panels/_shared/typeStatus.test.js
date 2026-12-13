@@ -27,7 +27,7 @@ test('shownIndividualCount: 1 with syntypes, paratypes or paralectotypes reads "
   assert.equal(shownIndividualCount({ individualCount: 1, typeStatus: 'paralectotypes of Aus bus' }), '?')
   assert.equal(shownIndividualCount({ individualCount: 1, typeStatus: 'syntypes of Aus bus Author, 1900' }), '?')
   assert.equal(shownIndividualCount({ individualCount: '1', typeStatus: 'Paratypes of Aus bus' }), '?')
-  assert.equal(shownIndividualCount({ individualCount: 1, typeStatus: 'holotype of Aus cus | paratypes of Aus bus' }), '?')
+  assert.equal(shownIndividualCount({ individualCount: 1, typeStatus: 'syntypes of Aus cus | paratypes of Aus bus' }), '?')
 })
 
 test('shownIndividualCount: a real count, a singular type or no type stays as it is', () => {
@@ -36,4 +36,5 @@ test('shownIndividualCount: a real count, a singular type or no type stays as it
   assert.equal(shownIndividualCount({ individualCount: 1, typeStatus: 'one of the syntypes of Aus bus' }), 1)
   assert.equal(shownIndividualCount({ individualCount: 1, typeStatus: 'paralectotype of Aus bus' }), 1)
   assert.equal(shownIndividualCount({ individualCount: 1 }), 1)
+  assert.equal(shownIndividualCount({ individualCount: 1, typeStatus: 'holotype of Aus cus | paratypes of Aus bus' }), 1)
 })

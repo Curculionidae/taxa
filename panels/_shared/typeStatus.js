@@ -58,9 +58,12 @@ export function typeLabelStyle(cell) {
 
 // A plural type status, "syntypes of …", "paratypes of …" or "paralectotypes
 // of …": TaxonWorks' type for a lot of several specimens. Anchored at the
-// start, so "one of the syntypes of …" (one specimen) does not count.
+// start, so "one of the syntypes of …" (one specimen) does not count. Every
+// label must be plural: a record that is also a holotype, paratype, … of
+// another name is one specimen ("holotype of Aus cus | paratypes of Aus bus").
 export function hasPluralTypeStatus(cell) {
-  return typeStatusLabels(cell).some((label) => /^(?:syn|para|paralecto)types\b/i.test(label))
+  const labels = typeStatusLabels(cell)
+  return labels.length > 0 && labels.every((label) => /^(?:syn|para|paralecto)types\b/i.test(label))
 }
 
 // individualCount as shown. TaxonWorks takes neither "?" nor an empty count, so

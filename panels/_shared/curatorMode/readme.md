@@ -29,7 +29,7 @@ TaxonWorks login.
 | Key page, each couplet (full key: end of the row; guided: after "Couplet N") | pencil | the couplet's lead (`/tasks/leads/new_lead?lead_id=`) |
 | Map popup (PanelMapV2), each row | pencil at the end of the row: specimen / field occurrence / type specimen, asserted distribution; a BA-linked distribution gets a second pencil for its biological association | the record's editor; association: `/tasks/biological_associations/new_ba?biological_association_id=` |
 | Biological associations panel, Raw data | pencil in a last column | the association (`new_ba?biological_association_id=`) |
-| Descendants and synonyms panel | pencil after every name and synonym | the taxon name editor |
+| Descendants and synonyms panel | pencil after every name and synonym; when it shows "No records found.", an "Edit taxon name" link after that text | the taxon name editor (the page's own name for the link) |
 | Nomenclature references panel | pencil and PDF icon at the right of each reference | the source; PDF icon: the source page |
 | Bibliography tab (OTU references) | pencil and PDF icon at the right of each reference | the source; PDF icon: the source page |
 | Asserted distributions tab | pencil in the last column, one per merged record | the asserted distribution editor (tags via its annotator) |

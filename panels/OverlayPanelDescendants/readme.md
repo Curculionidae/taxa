@@ -9,6 +9,11 @@ synonym in the tree gets a pencil linking to its TaxonWorks edit page
 (`/tasks/nomenclature/new_taxon_name?taxon_name_id=…`). For the public it renders exactly
 the package panel and makes no extra requests.
 
+When the panel has nothing to show ("No records found.": no descendants, no synonyms), the tree
+has no names to put pencils on, so `decorateEmpty` puts an "Edit taxon name" link (pencil and
+text) after that text, to the page's own taxon name (`taxonId` prop, no lookup). A bare OTU
+without a taxon name gets none.
+
 **Not a copy.** `OverlayPanelDescendants.vue` renders the package panel (imported through its own
 `main.js`, the one internal path used) inside a `display: contents` div, and
 `lib/decorateTree.js` adds the pencils to the rendered tree, watching it with a

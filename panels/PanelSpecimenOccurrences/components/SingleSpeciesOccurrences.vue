@@ -54,6 +54,7 @@ import { escHtml } from '../../_shared/scientificName.js'
 import { ADVENTIVE_CHIP_HTML, fetchAdventiveSpecimenKeys } from '../../_shared/adventive.js'
 import { resolveInstitutionName, getCachedInstitutionName } from '../../_shared/grscicoll.js'
 import { eventDatePhrase } from '../../_shared/eventDate.js'
+import { shownIndividualCount } from '../../_shared/typeStatus.js'
 import { fetchTypeSpecimens, fetchTypeSpecimenRecord } from '../../_shared/typeMaterialSpecimen.js'
 import { mapPool } from '../../_shared/concurrencyPool.js'
 import { groupRecords, groupCountLabel, PER_RECORD_EVENT_FIELDS } from '../lib/groupRecords'
@@ -507,10 +508,13 @@ function getDepositoryData(data) {
     : `<span>${display}</span>`
 }
 
-function getCountAndSex({ individualCount, sex, dwc_occurrence_object_type }) {
-  if (sex) return `${individualCount} ${sex.toLowerCase()}`
+// "?" for a lot of syntypes, paratypes or paralectotypes entered as 1 (shownIndividualCount)
+function getCountAndSex(record) {
+  const { sex, dwc_occurrence_object_type } = record
+  const count = shownIndividualCount(record)
+  if (sex) return `${count} ${sex.toLowerCase()}`
   const noun = dwc_occurrence_object_type === 'FieldOccurrence' ? 'occurrence' : 'specimen'
-  return `${individualCount} ${noun}${individualCount > 1 ? 's' : ''}`
+  return `${count} ${noun}${count === '?' || count > 1 ? 's' : ''}`
 }
 
 // "leg." (Latin legit, "collected by") rather than "Col." — the actual

@@ -53,7 +53,8 @@ import { otuLinkFallback, resolveOtuLinks } from '../../_shared/otuLink.js'
 import { escHtml } from '../../_shared/scientificName.js'
 import { ADVENTIVE_CHIP_HTML, fetchAdventiveSpecimenKeys } from '../../_shared/adventive.js'
 import { resolveInstitutionName, getCachedInstitutionName } from '../../_shared/grscicoll.js'
-import { formatEventDate } from '../../_shared/eventDate.js'
+import { eventDatePhrase } from '../../_shared/eventDate.js'
+import { shownIndividualCount } from '../../_shared/typeStatus.js'
 import { fetchTypeSpecimens, fetchTypeSpecimenRecord } from '../../_shared/typeMaterialSpecimen.js'
 import { mapPool } from '../../_shared/concurrencyPool.js'
 import { groupRecords, groupCountLabel, PER_RECORD_EVENT_FIELDS } from '../lib/groupRecords'
@@ -259,8 +260,7 @@ const yearCounts = computed(() => {
 })
 
 // dateIdentified is DWC-flexible (yyyy, yyyy-mm, or yyyy-mm-dd) — only the
-// leading year is needed here, same as getDate() only needs a leading year
-// for grouping elsewhere.
+// leading year is needed here.
 function getIdentifiedYear({ dateIdentified }) {
   return dateIdentified ? Number(String(dateIdentified).match(/^\d{4}/)?.[0]) : null
 }
@@ -443,7 +443,8 @@ function getLocalityDetail(data) {
 
 // The line under the locality: who collected it and when, "leg. N. Yunakov,
 // 2024-05-02", or "collected 1973-10" ("observed 1973-10" for a field
-// occurrence) when no collector is recorded. Records
+// occurrence) when no collector is recorded; a month without year reads
+// "collected in May" / "leg. N. Yunakov, in May" (eventDatePhrase). Records
 // in a collapsed group are equal in every field read here and in the
 // locality line (groupRecords.js keys on all DwC collecting-event fields), so
 // computing both once per record and reusing the first record's for a group
@@ -451,7 +452,7 @@ function getLocalityDetail(data) {
 // here must be listed in EVENT_FIELDS there, never PER_RECORD_EVENT_FIELDS.
 function makeSummary(item) {
   const collector = getCollector(item)
-  const date = getDate(item)
+  const date = eventDatePhrase(item)
   let event = ''
   if (collector) event = [collector, date].filter(Boolean).join(', ')
   else if (date) event = `${item.dwc_occurrence_object_type === 'FieldOccurrence' ? 'observed' : 'collected'} ${date}`
@@ -507,10 +508,13 @@ function getDepositoryData(data) {
     : `<span>${display}</span>`
 }
 
-function getCountAndSex({ individualCount, sex, dwc_occurrence_object_type }) {
-  if (sex) return `${individualCount} ${sex.toLowerCase()}`
+// "?" for a lot of syntypes, paratypes or paralectotypes entered as 1 (shownIndividualCount)
+function getCountAndSex(record) {
+  const { sex, dwc_occurrence_object_type } = record
+  const count = shownIndividualCount(record)
+  if (sex) return `${count} ${sex.toLowerCase()}`
   const noun = dwc_occurrence_object_type === 'FieldOccurrence' ? 'occurrence' : 'specimen'
-  return `${individualCount} ${noun}${individualCount > 1 ? 's' : ''}`
+  return `${count} ${noun}${count === '?' || count > 1 ? 's' : ''}`
 }
 
 // "leg." (Latin legit, "collected by") rather than "Col." — the actual
@@ -520,8 +524,6 @@ function getCountAndSex({ individualCount, sex, dwc_occurrence_object_type }) {
 function getCollector({ recordedBy }) {
   return recordedBy ? `leg. ${recordedBy}` : ''
 }
-
-const getDate = formatEventDate
 
 function getDetHtml({ identifiedBy, dateIdentified }) {
   if (!identifiedBy) return ''

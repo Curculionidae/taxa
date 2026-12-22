@@ -12,6 +12,33 @@ import {
   ADVENTIVE_HATCH_CLASS,
   asArray
 } from './enrichedStyle.js'
+import {
+  geometryContains,
+  isAreaGeometry,
+  mergePopupProperties
+} from '../utils/overlappingShapes.js'
+
+const asPopupProps = (p) => ({ ...p, base: asArray(p.base), target: asArray(p.target) })
+
+// Popup properties for a click on an area: this feature plus every other area
+// on the map under the click point (Leaflet only delivers the click to the
+// topmost one). Markers keep their own popup.
+function popupPropertiesAt(feature, layer, latlng) {
+  const map = layer._map
+  if (!map || !latlng || !isAreaGeometry(feature.geometry)) return feature.properties
+  const others = []
+  const seen = new Set([feature])
+  map.eachLayer((other) => {
+    const f = other.feature
+    if (!f || seen.has(f) || !isAreaGeometry(f.geometry)) return
+    seen.add(f)
+    if (!asArray(f.properties?.base).some(({ label }) => Boolean(label))) return
+    if (geometryContains(f.geometry, latlng.lng, latlng.lat)) others.push(asPopupProps(f.properties))
+  })
+  return others.length
+    ? mergePopupProperties(asPopupProps(feature.properties), others)
+    : feature.properties
+}
 
 export function makeGeojsonOptions({
   popupElement,
@@ -69,12 +96,22 @@ export function makeGeojsonOptions({
         layer.pm.disable()
 
         if (asArray(feature.properties.base).some(({ label }) => Boolean(label))) {
-          layer.on('popupopen', () => (popupItem.value = feature.properties))
+          layer.on('popupopen', (e) => {
+            popupItem.value = popupPropertiesAt(feature, layer, e.popup?.getLatLng())
+          })
           layer.on('popupclose', () => (popupItem.value = null))
 
           layer.bindPopup(popupElement.value, {
             minWidth: 400,
             maxWidth: 400
+          })
+          // A second click on the same polygon only moves its open popup
+          // (Leaflet fires no new popupopen), so redo the overlap list there.
+          // Registered after bindPopup, so it runs after Leaflet's own handler.
+          layer.on('click', (e) => {
+            if (layer.isPopupOpen()) {
+              popupItem.value = popupPropertiesAt(feature, layer, e.latlng)
+            }
           })
         }
       }

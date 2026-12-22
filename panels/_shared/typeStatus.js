@@ -5,6 +5,8 @@
 //   - ../PanelMapV2/composables/enrichedStyle.js (re-exports the classifiers)
 //   - ./TypeStatusChip.vue (typeLabelStyle, typeStatusLabels; the chip
 //     DwcTable, the specimen list and the map popup all render)
+//   - ./DwcTable.vue and ../PanelSpecimenOccurrences/components/
+//     SingleSpeciesOccurrences.vue (shownIndividualCount)
 
 // A DwC `typeStatus` cell is a " | "-joined list of "<type_type> of <name>"
 // labels (TaxonWorks builds it as `type_materials.map { label_for_type_material }
@@ -52,4 +54,22 @@ export function classifyTypeStatus(cell) {
 export function typeLabelStyle(cell) {
   const paper = classifyTypeStatus(cell) === 'other' ? '--pp-type-label-other' : '--pp-type-label'
   return { backgroundColor: `var(${paper})`, color: 'var(--pp-type-label-ink)' }
+}
+
+// A plural type status, "syntypes of …", "paratypes of …" or "paralectotypes
+// of …": TaxonWorks' type for a lot of several specimens. Anchored at the
+// start, so "one of the syntypes of …" (one specimen) does not count. Every
+// label must be plural: a record that is also a holotype, paratype, … of
+// another name is one specimen ("holotype of Aus cus | paratypes of Aus bus").
+export function hasPluralTypeStatus(cell) {
+  const labels = typeStatusLabels(cell)
+  return labels.length > 0 && labels.every((label) => /^(?:syn|para|paralecto)types\b/i.test(label))
+}
+
+// individualCount as shown. TaxonWorks takes neither "?" nor an empty count, so
+// a lot of syntypes, paratypes or paralectotypes of unknown size is entered
+// as 1: shown as "?".
+export function shownIndividualCount({ individualCount, typeStatus } = {}) {
+  if (Number(individualCount) === 1 && hasPluralTypeStatus(typeStatus)) return '?'
+  return individualCount
 }

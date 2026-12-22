@@ -524,7 +524,7 @@
               </template>
               <template v-if="dwc.individualCount">
                 <dt class="opacity-50 whitespace-nowrap">Individual count</dt>
-                <dd>{{ dwc.individualCount }}</dd>
+                <dd>{{ shownIndividualCount(dwc) }}</dd>
               </template>
               <template v-if="dwc.organismQuantity">
                 <dt class="opacity-50 whitespace-nowrap">Quantity</dt>
@@ -592,6 +592,7 @@ import TypeStatusChip from './TypeStatusChip.vue'
 import { ADVENTIVE_CHIP_HTML, fetchAdventiveSpecimenKeys } from './adventive.js'
 import { resolveInstitutionName, resolveCollectionName } from './grscicoll.js'
 import { formatEventDate } from './eventDate.js'
+import { shownIndividualCount } from './typeStatus.js'
 import ReferenceModal from './ReferenceModal.vue'
 import TwEditLink from './curatorMode/TwEditLink.vue'
 import { useCuratorMode, twEditUrl, twRecordUrl } from './curatorMode/curatorMode.js'

@@ -201,6 +201,8 @@ raw table turn plain or doubled again, check the tag shape first.
 
 The type-status chip: "holotype of *Aus bus* Author, 1900" on a red label for a name-bearing type, a yellow one for other type material (paratype, ...), black print on both. One prop, `status`: one status or a whole DwC `typeStatus` cell (" | "-joined). Every status gets a chip of its own, coloured on its own; nothing is rendered for an empty one. Colour comes from `typeLabelStyle()` in `typeStatus.js`, the italics from `typeStatusHtml()` in `scientificName.js`, the tokens from `panel-tokens.css`, which the component imports itself. Spacing is the caller's: pass a margin class.
 
+`typeStatus.js` also has `shownIndividualCount(record)`: the count shown for a record, "?" instead of 1 when every type status of the record is plural ("syntypes of …", "paratypes of …", "paralectotypes of …"); a record that is also a holotype, paratype, … of another name is one specimen and keeps 1. TaxonWorks accepts neither "?" nor an empty count, so a lot of unknown size is entered as 1. Used by `DwcTable.vue` (Individual count) and the count badge on a single record in `SingleSpeciesOccurrences.vue`. Group badges and the panel's total still count it as 1.
+
 `linkNames` (off by default) links the name in each chip to that name's OTU page, through `typeNameOtu.js`; a name it can't pin down stays plain. The link keeps the chip's black print (the global `a` colour is unreadable on the chip), and a click emits `navigate` so the caller can close its modal. The lookups start in `onMounted`, so a server render has plain chips. Only `DwcTable.vue` turns it on: the map popup and specimen list rows are clickable themselves.
 
 Depended on by `DwcTable.vue` (identity block, with `linkNames`), `PanelSpecimenOccurrences/components/ListRecords.vue` (list rows) and `PanelMapV2/components/MapPopup.vue` (specimen and type material rows). Until 2026-10-11 the first two each had their own copy of the markup and the map popup printed the status as plain text. If you change it, check all three.
@@ -331,3 +333,10 @@ If you change this file, check all six call sites — the contract is `images` +
 ## adventive.js / objectTags.js
 
 `objectTags.js` → `fetchObjectTags(type, ids)`: `/tags` of any record type as `Map<id, keyword[]>`, chunked by 100 ids, errors resolve to an empty Map (`assertedDistributionTags.js` is a thin wrapper). `adventive.js`: `hasAdventiveKeyword`, `adventiveIds(tagsById)`, `fetchAdventiveSpecimenKeys(refs)` (Set of `"<type>:<id>"` for CO/FO tagged "Adventive") and `ADVENTIVE_CHIP_HTML` (purple chip, `--pp-adventive` tokens from `panel-tokens.css`). Used by PanelMapV2 (store: purple specimen markers + cluster slice + "Adventive specimen" legend; MapPopup chip), `DwcTable.vue` (identity block) and `PanelSpecimenOccurrences/components/SingleSpeciesOccurrences.vue` (list row; a group row only when all its records are tagged, otherwise per record under "Individual records"). On the map a type status wins over the adventive colour, same as for polygons.
+
+## nomenclatureSourceHover.js
+
+`useNomenclatureSourceHover(rootRef, 'citations' | 'sources')`: the hover link between the
+package's nomenclature panel and its nomenclature references panel (entry ↔ cited source,
+highlighted with `bg-base-muted`). Used by `OverlayPanelNomenclature` and
+`OverlayPanelNomenclatureReferences`; details in `panels/OverlayPanelNomenclature/readme.md`.

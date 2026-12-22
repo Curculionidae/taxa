@@ -1,4 +1,4 @@
-import { addPencil, hasPencil, isPencil } from '../../_shared/curatorMode/overlayPencils.js'
+import { addPencil, hasPencil, isPencil, makePencil } from '../../_shared/curatorMode/overlayPencils.js'
 
 /**
  * Finds the taxon names and synonyms in the package's rendered descendants
@@ -62,4 +62,26 @@ export function decorateTree(root, loader, editUrl, busy) {
       .catch(() => {})
       .finally(() => busy.delete(link))
   }
+}
+
+/**
+ * When the panel shows "No records found." (no descendants, no synonyms), the
+ * tree is empty and has no names to pencil, so the page's own taxon name gets
+ * an "Edit taxon name" link after that text. The package renders the text as a
+ * `<span>` following the empty `<ul class="tree">`.
+ *
+ * @param {Element} root
+ * @param {number|string} taxonNameId the page's taxon name (none for a bare OTU)
+ * @param {(id: number) => string} editUrl taxon name id -> edit page
+ */
+export function decorateEmpty(root, taxonNameId, editUrl) {
+  const span = root.querySelector('ul.tree ~ span')
+
+  if (!taxonNameId || !span || !span.isConnected || hasPencil(span)) return
+
+  const link = makePencil(editUrl(taxonNameId))
+
+  link.classList.add('items-center', 'gap-1')
+  link.append('Edit taxon name')
+  span.after(link)
 }

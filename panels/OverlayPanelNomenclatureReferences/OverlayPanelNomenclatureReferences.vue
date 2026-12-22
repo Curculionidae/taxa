@@ -1,6 +1,7 @@
 <!--
   The package's nomenclature references panel, unchanged, plus a curator-mode
-  pencil after each reference (edit the source in TaxonWorks). See readme.md.
+  pencil after each reference (edit the source in TaxonWorks), and the hover
+  link with the nomenclature panel (../_shared/nomenclatureSourceHover.js). See readme.md.
 -->
 <template>
   <div
@@ -21,6 +22,7 @@ import { useOverlayPencils, addRowLinks, hasRowPencil } from '../_shared/curator
 import { plainKey, searchSourceId } from '../_shared/curatorMode/sourceIds.js'
 import { fetchAllPages } from '../_shared/fetchAllPages.js'
 import { loadNomenclatureSources } from './lib/nomenclatureSources.js'
+import { useNomenclatureSourceHover } from '../_shared/nomenclatureSourceHover.js'
 
 defineOptions({ inheritAttrs: false })
 
@@ -86,4 +88,5 @@ function sourceLinks(id, withPdf) {
 }
 
 useOverlayPencils(rootRef, decorate)
+useNomenclatureSourceHover(rootRef, 'sources')
 </script>

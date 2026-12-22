@@ -39,15 +39,19 @@
             <PlantPartIcons :parts="row.parts" />
           </VTableBodyCell>
           <VTableBodyCell class="standard-col-taxon">
+            <!-- nameHtml: epithets italic, "subsp." / "var." / "f." upright
+                 (escaped by scientificNameHtml, _shared/scientificName.js). -->
             <RouterLink
               v-if="row.otuId && row.families.length"
               :to="{ name: 'otus-id', params: { id: row.otuId } }"
               class="hover:underline"
             >
-              <span :class="{ italic: row.italic }">{{ row.name }}</span>
+              <span v-if="row.nameHtml" v-html="row.nameHtml" />
+              <span v-else :class="{ italic: row.italic }">{{ row.name }}</span>
             </RouterLink>
             <span v-else>
-              <span :class="{ italic: row.italic }">{{ row.name }}</span>
+              <span v-if="row.nameHtml" v-html="row.nameHtml" />
+              <span v-else :class="{ italic: row.italic }">{{ row.name }}</span>
             </span>
           </VTableBodyCell>
           <VTableBodyCell class="standard-col-records">
@@ -251,9 +255,11 @@ const visibleSections = computed(() => props.sections.map(section => {
   width: auto;
 }
 
+/* 2 px left and right, about 4 px between two columns; was 12 px each,
+   24 px between columns (ts, 2026-12-22). */
 .standard-association-table :deep(th),
 .standard-association-table :deep(td) {
-  padding: 0.45rem 0.75rem;
+  padding: 0.45rem 0.125rem;
   vertical-align: middle;
 }
 

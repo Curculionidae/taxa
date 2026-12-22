@@ -108,8 +108,22 @@ pages.
   currently displayed page and any required simplification note. Terms without
   a valid existing icon remain text instead of receiving a biologically
   incorrect image. Raw data view keeps every original term.
+- Cells have 2 px of horizontal padding, so two columns sit about 4 px apart
+  (ts, 2026-12-22; was 12 px and 24 px).
 - Associated taxa use the compact `Genus species` form. Subgenera, authors and
   years are omitted in Field Assistant; Raw data view retains the complete labels.
+  Subspecies, varieties and forms keep their epithets and rank markers
+  (ts, 2026-12-22): *Hypera postica postica*, *Medicago sativa* subsp.
+  *falcata*, *Trifolium pratense* var. *sativum*, *Brassica oleracea* f. *alba*
+  (`standardTaxonName` in `groupStandardAssociations.js`). Until then the name
+  was cut to the species, so a subspecies row, which is its own row because
+  rows are joined by TaxonName, read exactly like its species' row. Which words
+  belong to the name is decided by `_shared/scientificName.js`, the project's
+  one name splitter (markers subsp., ssp., var., subvar., f., fo., forma;
+  author particles such as "de" or "von" are not taken for epithets); epithets
+  are italic and the markers upright. That splitter does not know `subf.`, so a
+  subform still ends at its form. A subvariety or subform name is now italic
+  like the other infraspecific ranks.
 - Rows combine OTU, FieldOccurrence and CollectionObject associations, including
   AnatomicalParts wrapping those entities. A direct OTU association is not needed.
 - Underlying OTUs are joined by their TaxonName ID, so different OTUs of the same

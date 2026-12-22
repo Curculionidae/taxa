@@ -382,7 +382,7 @@ export function makeStandardParticipant(row, side, otuById = new Map(), dwcBySpe
     name: taxon?.cached || (unlinked && otu?.name) || name?.italic || label || 'Unidentified taxon',
     pending: !!otuId && (!otu || (specimen && !dwc)),
     unlinked,
-    italic: !unlinked && !!scientificName && (!taxon?.rank || /^(subgenus|genus|species|subspecies|variety|form)$/.test(taxon.rank)),
+    italic: !unlinked && !!scientificName && (!taxon?.rank || /^(subgenus|genus|species|subspecies|variety|subvariety|form|subform)$/.test(taxon.rank)),
     family: displayFamily(entity.family) || displayFamily(dwc?.family) || null,
     part
   }

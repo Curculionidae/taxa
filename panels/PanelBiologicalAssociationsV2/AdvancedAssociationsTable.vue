@@ -61,7 +61,7 @@
                   {{ column.label }}<span data-copy-ignore> {{ settings.sort?.key === column.key ? (settings.sort.direction === 'asc' ? '↑' : '↓') : '↕' }}</span>
                 </VButton>
                 <span data-copy-ignore>
-                  <AssociationSelectionMenu compact :label="`Filter ${column.side} ${column.label}`"
+                  <AssociationSelectionMenu compact search-narrows :label="`Filter ${column.side} ${column.label}`"
                     :options="optionsFor(column.key)" :model-value="selectedColumnValues(displayRows, settings, column.key)"
                     :active="column.key in settings.filters" :searchable="column.key !== 'depictions'"
                     :disabled="loading"

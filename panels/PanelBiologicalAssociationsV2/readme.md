@@ -321,7 +321,14 @@ other setting kept.
 - Each column cycles through ascending, descending and the original alphabetical
   order; the third click restores its neutral button and arrow. A null saved
   sort represents this unmodified order. Every column has a searchable checklist.
-  Selections are drafted locally and applied together with **Apply**. Relationship
+  Selections are drafted locally and applied together with **Apply**. A search
+  works as in Excel (ts, 2026-12-22): typing checks every term found, the
+  reader may uncheck some, and **Apply** then selects only the checked terms
+  the search shows; every other term is deselected. Clearing the search box
+  before **Apply** shows the earlier checks again, and with nothing checked
+  among the terms found **Apply** is disabled (`searchNarrows` in
+  `AssociationSelectionMenu.vue`; the **Columns** menu keeps the plain
+  behaviour, where a search only shortens the list). Relationship
   selection lives in its own column and defaults to **all relationships**,
   including legacy/undefined. Depictions offers only **Present** and **Absent**;
   both are included when the column is enabled. **Depictions** and **Area** are

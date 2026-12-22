@@ -23,7 +23,7 @@
       <div class="max-h-64 overflow-y-auto">
         <label v-for="option in displayed" :key="option.value"
           class="flex cursor-pointer items-start gap-2 rounded px-1 py-1.5 hover:bg-base-muted">
-          <input type="checkbox" class="mt-0.5 shrink-0" :checked="draft.includes(option.value)"
+          <input type="checkbox" class="mt-0.5 shrink-0" :checked="isChecked(option.value)"
             @change="toggle(option.value)" />
           <span>{{ option.label || '(Blank)' }}</span>
         </label>
@@ -31,7 +31,8 @@
       </div>
       <div class="mt-2 flex justify-end gap-2 border-t border-base-border pt-2">
         <VButton size="xs" variant="secondary" ghost @click="close">Cancel</VButton>
-        <VButton size="xs" variant="secondary" :disabled="requiredSelection && !draft.length" @click="apply">Apply</VButton>
+        <VButton size="xs" variant="secondary" :disabled="(requiredSelection && !draft.length) || (narrowing && !pickedShown.length)"
+          @click="apply">Apply</VButton>
       </div>
     </div>
   </Teleport>
@@ -46,7 +47,11 @@ const props = defineProps({
   options: { type: Array, default: () => [] },
   modelValue: { type: Array, default: () => [] },
   compact: Boolean, active: Boolean, disabled: Boolean, requiredSelection: Boolean,
-  searchable: { type: Boolean, default: true }
+  searchable: { type: Boolean, default: true },
+  // Excel's search (ts, 2026-12-22): typing checks every term found, and Apply
+  // then selects only the checked terms the search shows; every other term is
+  // deselected. Advanced's column filters set it; the Columns menu does not.
+  searchNarrows: Boolean
 })
 const emit = defineEmits(['update:modelValue', 'reset'])
 const open = ref(false)
@@ -66,20 +71,47 @@ const { trigger, overlay, position } = useAnchoredPopover(open, close, 'end', fa
 // label is the binomial); otherwise the search reads the label.
 const displayed = computed(() => props.options.filter(option =>
   (option.search || option.label || '(Blank)').toLowerCase().includes(search.value.trim().toLowerCase())))
+// While a search narrows the list, its checkboxes are a selection of their own:
+// every change of the search text checks all terms found (as Excel does), the
+// reader may uncheck some, and Apply keeps only those. Clearing the search
+// shows the draft as it was before. In R terms: Apply returns
+// intersect(found, checked) instead of the whole draft.
+const narrowing = computed(() => props.searchNarrows && !!search.value.trim())
+const picked = ref(new Set())
+watch(search, () => {
+  if (narrowing.value) picked.value = new Set(displayed.value.map(option => option.value))
+})
+const isChecked = value => narrowing.value ? picked.value.has(value) : draft.value.includes(value)
+const pickedShown = computed(() => displayed.value
+  .filter(option => picked.value.has(option.value)).map(option => option.value))
 const allSelected = computed(() => displayed.value.length > 0
-  && displayed.value.every(option => draft.value.includes(option.value)))
+  && displayed.value.every(option => isChecked(option.value)))
 const someSelected = computed(() => !allSelected.value
-  && displayed.value.some(option => draft.value.includes(option.value)))
+  && displayed.value.some(option => isChecked(option.value)))
 function toggle(value) {
+  if (narrowing.value) {
+    const next = new Set(picked.value)
+    if (next.has(value)) next.delete(value)
+    else next.add(value)
+    picked.value = next
+    return
+  }
   draft.value = draft.value.includes(value)
     ? draft.value.filter(item => item !== value) : [...draft.value, value]
 }
 function toggleAll() {
   const matching = new Set(displayed.value.map(option => option.value))
+  if (narrowing.value) {
+    picked.value = allSelected.value ? new Set() : matching
+    return
+  }
   draft.value = allSelected.value ? draft.value.filter(value => !matching.has(value))
     : [...new Set([...draft.value, ...matching])]
 }
-function apply() { emit('update:modelValue', [...draft.value]); close() }
+function apply() {
+  emit('update:modelValue', narrowing.value ? [...pickedShown.value] : [...draft.value])
+  close()
+}
 function reset() { emit('reset'); close() }
 function close() { open.value = false; search.value = '' }
 </script>

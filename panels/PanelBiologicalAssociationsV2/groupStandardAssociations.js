@@ -1,3 +1,4 @@
+import { scientificNameHtml, splitScientificName } from '../_shared/scientificName.js'
 import { makeStandardParticipant } from './makeBiologicalAssociation.js'
 import { emptyStandardCounts, standardRowMark } from './standardEvidence.js'
 
@@ -21,25 +22,33 @@ function plantPart(participant) {
   return displayValue(participant.part)
 }
 
-/** Keep only the genus and species epithet used by the compact Standard view. */
-export function genusSpeciesName(value) {
+/**
+ * The name the compact Field Assistant shows: the genus and every epithet,
+ * without subgenus and authorship. Subspecies, varieties and forms keep their
+ * epithet and rank marker (ts, 2026-12-22), so they no longer read as their
+ * species:
+ *   'Hypera (Hypera) postica postica'             -> 'Hypera postica postica'
+ *   'Medicago sativa subsp. falcata (L.) Arcang.' -> 'Medicago sativa subsp. falcata'
+ *   'Trifolium pratense var. sativum'             -> 'Trifolium pratense var. sativum'
+ * Which words belong to the name is decided by _shared/scientificName.js, the
+ * project's one name splitter (rank markers subsp., ssp., var., subvar., f.,
+ * fo., forma; hybrids; author particles such as "de" or "von"). Text that is
+ * no genus-or-lower name (a family, "Unidentified taxon") is returned as is.
+ */
+export function standardTaxonName(value) {
   const text = value?.trim?.() || ''
-  const words = text.split(/\s+/)
-  if (words.length < 2) return text
+  const { italic } = splitScientificName(text)
+  if (!italic) return text
+  return italic.split(' ').filter(word => !/^\(.*\)$/.test(word)).join(' ')
+}
 
-  let index = 1
-  if (words[index].startsWith('(')) {
-    while (index < words.length && !words[index].endsWith(')')) index++
-    index++
-  }
-
-  if (words[index] === '×' && /^\p{Ll}/u.test(words[index + 1] || '')) {
-    return `${words[0]} × ${words[index + 1]}`
-  }
-  if (/^(?:×)?\p{Ll}/u.test(words[index] || '')) {
-    return `${words[0]} ${words[index]}`
-  }
-  return text
+// The name as HTML for an italic row: epithets in <em>, rank markers ("subsp.",
+// "var.", "f.") and qualifiers upright, as botanical names are written. Null
+// when the splitter finds nothing to italicise, so the row falls back to
+// italicising its text as a whole.
+function standardTaxonNameHtml(name) {
+  const html = scientificNameHtml(name)
+  return html.includes('<em>') ? html : null
 }
 
 export const UNSPECIFIED_RELATIONSHIP = 'No relationship specified'
@@ -93,8 +102,10 @@ export function groupStandardAssociations(
   for (const { row, other, current } of participants) {
     const key = other.key
     if (!groups.has(key)) {
+      const name = other.unlinked ? other.name : standardTaxonName(other.name)
       groups.set(key, {
-        key, name: other.unlinked ? other.name : genusSpeciesName(other.name),
+        key, name,
+        nameHtml: other.italic && !other.unlinked ? standardTaxonNameHtml(name) : null,
         italic: other.italic, otuId: other.otuId,
         families: sortedValues(familiesByTaxon.get(other.key)),
         pending: other.pending,

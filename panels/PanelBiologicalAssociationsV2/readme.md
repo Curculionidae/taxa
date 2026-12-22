@@ -108,8 +108,22 @@ pages.
   currently displayed page and any required simplification note. Terms without
   a valid existing icon remain text instead of receiving a biologically
   incorrect image. Raw data view keeps every original term.
+- Cells have 2 px of horizontal padding, so two columns sit about 4 px apart
+  (ts, 2026-12-22; was 12 px and 24 px).
 - Associated taxa use the compact `Genus species` form. Subgenera, authors and
   years are omitted in Field Assistant; Raw data view retains the complete labels.
+  Subspecies, varieties and forms keep their epithets and rank markers
+  (ts, 2026-12-22): *Hypera postica postica*, *Medicago sativa* subsp.
+  *falcata*, *Trifolium pratense* var. *sativum*, *Brassica oleracea* f. *alba*
+  (`standardTaxonName` in `groupStandardAssociations.js`). Until then the name
+  was cut to the species, so a subspecies row, which is its own row because
+  rows are joined by TaxonName, read exactly like its species' row. Which words
+  belong to the name is decided by `_shared/scientificName.js`, the project's
+  one name splitter (markers subsp., ssp., var., subvar., f., fo., forma;
+  author particles such as "de" or "von" are not taken for epithets); epithets
+  are italic and the markers upright. That splitter does not know `subf.`, so a
+  subform still ends at its form. A subvariety or subform name is now italic
+  like the other infraspecific ranks.
 - Rows combine OTU, FieldOccurrence and CollectionObject associations, including
   AnatomicalParts wrapping those entities. A direct OTU association is not needed.
 - Underlying OTUs are joined by their TaxonName ID, so different OTUs of the same
@@ -169,7 +183,8 @@ pages.
   relationship dropdown: the evidence rule above decides each row's colour, not
   whether the row is there. A
   checkbox dropdown in **Raw data** lists every available relationship. Raw data applies
-  the selected relationship IDs on the server before pagination. Relationships containing `legacy` or
+  the selection to the index before it cuts a page, by the relationship names the
+  index lists (see "Raw data pages from the index" below). Relationships containing `legacy` or
   `undefined relationship` are initially disabled; informative relationships
   are enabled. Manual choices apply across taxon pages and newly opened tabs
   during the browser session. A session cookie validates preferences held in
@@ -256,9 +271,10 @@ array data, valid pagination headers, missing row IDs, repeated pages and
 incomplete totals. A failed primary load leaves the table empty and offers a
 Retry action; optional family, image, distribution and classification failures
 keep the base rows visible and are reported separately.
-If unnamed OTUs were excluded from the index, Raw data selects each page from
-the eligible index IDs before fetching full records (bounded by the page size).
-This prevents excluded rows from reappearing or leaving gaps in server pages.
+Raw data selects each page from the eligible index IDs before fetching full
+records (bounded by the page size), whether or not unnamed OTUs were excluded;
+see "Raw data pages from the index" below. Excluded rows therefore cannot
+reappear or leave gaps in a page.
 The Field Assistant/Raw data buttons clear previous record-group selections. Changing
 relationships also re-evaluates the Raw data summary threshold. Header hints and
 the relationship dropdown are teleported outside the scrolling table and kept
@@ -307,7 +323,14 @@ other setting kept.
 - Each column cycles through ascending, descending and the original alphabetical
   order; the third click restores its neutral button and arrow. A null saved
   sort represents this unmodified order. Every column has a searchable checklist.
-  Selections are drafted locally and applied together with **Apply**. Relationship
+  Selections are drafted locally and applied together with **Apply**. A search
+  works as in Excel (ts, 2026-12-22): typing checks every term found, the
+  reader may uncheck some, and **Apply** then selects only the checked terms
+  the search shows; every other term is deselected. Clearing the search box
+  before **Apply** shows the earlier checks again, and with nothing checked
+  among the terms found **Apply** is disabled (`searchNarrows` in
+  `AssociationSelectionMenu.vue`; the **Columns** menu keeps the plain
+  behaviour, where a search only shortens the list). Relationship
   selection lives in its own column and defaults to **all relationships**,
   including legacy/undefined. Depictions offers only **Present** and **Absent**;
   both are included when the column is enabled. **Depictions** and **Area** are
@@ -377,14 +400,20 @@ other setting kept.
   on the same line as the page buttons, and wraps below them on a narrow screen
   (ts, 2026-12-08). In the header, the group row (Subject, Relationship,
   Object, Metadata) and the column row are 4 px + 4 px apart instead of the
-  package's 12 px + 12 px. The table scrolls in a box of 70% of the screen
-  height with the header kept in view (`.advanced-scroll`), except on a phone
-  (narrower than 640 px, or lower than 500 px when held sideways): there the
-  box took so little of the screen beside the header and the page buttons that
-  two rows showed sideways (ts, 2026-12-11), so there the box is as tall as the
-  screen with the browser's toolbar shown (`100svh`): scrolled into view it
+  package's 12 px + 12 px. On desktop and tablet the table has no scroll box
+  of its own (ts, 2026-12-22): it runs at full length, only the page scrolls,
+  as in Raw data, and the header scrolls away with the first rows. The earlier
+  box of 70% of the screen height held the mouse wheel: at its edge the
+  browser handed the scrolling to the page only after a pause, and kept
+  scrolling the page while the table slid under the pointer (both are the
+  browser's normal handling of a scroll box inside a scrolling page). A header
+  fixed by script was offered and not chosen. A table wider than the panel
+  still scrolls sideways in its frame (`.advanced-scroll`), with the scrollbar
+  at the table's end. On a phone (narrower than 640 px, or lower than 500 px
+  when held sideways) the box stays (ts, 2026-12-11): it is as tall as the
+  screen with the browser's toolbar shown (`100svh`), so scrolled into view it
   fills the screen with the header kept in view, and the page buttons sit
-  above and below it (ts chose this over a full-length table without a box). The centered page-size dropdown offers
+  above and below it. The centered page-size dropdown offers
   **50 or 100**, followed by the words "per page" next to the box (not in
   its options; ts, 2026-12-08). The box's arrow sits 4 px from its right
   border instead of SelectInput's 12 px (`.page-size-select`, same in Raw
@@ -586,16 +615,17 @@ what another view already has:
 - **OTUs shared**: Advanced starts from the OTUs the summary or Field
   Assistant loaded (and the other way round, `knownOtus()`); only missing ones
   go to `/otus`, and `resolveAcceptedNames` completes accepted names as before.
-- **Raw data pages kept**: the last 30 pages shown (`rawPageCache`, key =
-  page, page size, relationship selection, opened group, excluded-records
-  flag) come back without a request or spinner, and Raw data returns to the
-  page it was left on after a visit to another view (not for a drilled-down
-  group; a new relationship selection starts at page 1 again). A page whose
+- **Raw data records kept**: every record Raw data has built (`rawRecordCache`,
+  up to 3000, newest kept) comes back without a request or spinner, and Raw
+  data returns to the page it was left on after a visit to another view (not
+  for a drilled-down group; a new relationship selection starts at page 1
+  again). Until 2026-12-22 whole pages were kept (`rawPageCache`, 30 pages);
+  see "Raw data pages from the index" below. Records from a page whose
   optional parts fell back to less (a specimen inventory, families, accepted
-  names, image sources or OTU links whose own requests failed) is shown but
+  names, image sources or OTU links whose own requests failed) are shown but
   not kept. An OTU-link lookup another panel started and that fails is not
   noticed: `_shared/otuLink.js` is left unchanged on purpose (ts, 2026-12-09),
-  so that rare page may stay in memory with fallback names until a Retry or a
+  so such records may stay in memory with fallback names until a Retry or a
   change of taxon. Every Retry empties the store, so a gap is not served
   again from memory.
 - **Field Assistant and Raw data keep their own rows**: the Field Assistant
@@ -611,6 +641,54 @@ Mock check (project files `ba-panel/viewswitchcheck.mjs`, genus page, 120
 records), requests per step before → after: Raw page 2 → Advanced 5 → 3 (only
 its citations), → Field Assistant 2 → 0, → back to Raw data 5 → 0 (and on
 page 2 instead of page 1), → page 1 again 5 → 0. Not yet measured live.
+
+## Raw data pages from the index (ts, 2026-12-22)
+
+Changing the relationship selection or the page size used to empty Raw data's
+table and ask TaxonWorks for the whole page again: five requests
+(`/biological_associations`, `/depictions`, `/asserted_distributions`,
+`/citations`, `/basic`) for every new combination, plus
+`/biological_relationships` once. ts chose variant B of three:
+
+- **Pages are cut from the index.** The index Raw data reads first anyway
+  (`summaryScopeRows`, every record of the taxon query whose participants carry
+  a name) is filtered by the relationship selection and an opened group, sorted
+  by id and sliced into pages (`rawScopeRows()`). TaxonWorks' API pages
+  `/biological_associations` in the same order (`api_index` orders on
+  `biological_associations.id`, TaxonWorks source), so a page holds the same
+  records as before; with unnamed OTUs excluded the set is the same and the
+  order is now strictly by id. This is the strategy of 2026-12-05 (ts: Raw data
+  should load like Advanced), which went with the restore to 53adbce on
+  2026-12-08. The records shown still come from the live
+  `/biological_associations` endpoint; only which records belong on a page
+  comes from the index. The relationship filter matches the names the index
+  lists instead of looking up relationship ids.
+- **Records are kept, not pages** (`rawRecordCache`, above). A page whose
+  records were all shown before needs no request at all: a relationship
+  switched back on, 100 → 50 per page, a page visited again, and also a new
+  selection whose first records were already loaded. Otherwise only the
+  missing records are asked for, by id (`fetchRawRecords()`); 50 → 100 asks
+  for the 50 new ones.
+- **The table stays on screen while loading.** Relationship changes, the page
+  size and the page buttons (`keepRows`) leave the current table in place,
+  dimmed (`.raw-table-busy`, `aria-busy`), until the new page is ready; the
+  "Loading association records…" line is then for screen readers only, so the
+  table does not jump. Opening a group or switching the view still starts
+  with an empty table.
+- **No loading ahead.** Reading the rest of the taxon in the background (variant
+  C) would make every change instant but put more requests on the shared
+  server on every visit; that goes against "fewer requests is the lever" above
+  and against the view-switch decision of 2026-12-08 (no idle or hover
+  preloading), so it was not built.
+
+Mock check (`ba-panel/rawreloadcheck2.mjs` and `rawreloadcheck3.mjs`, genus
+page, 240 records, 4 relationships, 300 ms per request), before → after: a new
+relationship selection 5–6 requests with the table empty for 0.6–0.9 s → 5
+requests with the table dimmed; after 100 per page, back to 50 and switching
+off "reared from" and then "feeding on": 6 and 5 requests → 0 and 0; 50 → 100
+asks for 50 ids instead of 100. Page contents identical to before in every
+step; with unnamed OTUs (`rawexcludedcheck.mjs`) the same 213 records over all
+pages, now in id order. Not yet measured live.
 
 ## Request pool and concurrency limits (speed-up from PR #1)
 
@@ -727,7 +805,7 @@ Advanced uses the same primary request as the built-in panel:
 intentional: it avoids the browser slowdown caused by loading the complete
 association index before rendering Advanced.
 
-In Raw data view, after loading the associations page (one call to `/biological_associations?extend[]=...`), four additional batch requests are fired in parallel:
+In Raw data view, after loading the records of the page that are not in memory yet (one call to `/biological_associations?biological_association_id[]=...&extend[]=...`, see "Raw data pages from the index"), four additional batch requests are fired in parallel:
 
 1. `/depictions?depiction_object_type=BiologicalAssociation&depiction_object_id[]=...`  
    Returns depiction records for associations on the current page.

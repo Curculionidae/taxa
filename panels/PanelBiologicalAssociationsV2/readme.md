@@ -398,14 +398,20 @@ other setting kept.
   on the same line as the page buttons, and wraps below them on a narrow screen
   (ts, 2026-12-08). In the header, the group row (Subject, Relationship,
   Object, Metadata) and the column row are 4 px + 4 px apart instead of the
-  package's 12 px + 12 px. The table scrolls in a box of 70% of the screen
-  height with the header kept in view (`.advanced-scroll`), except on a phone
-  (narrower than 640 px, or lower than 500 px when held sideways): there the
-  box took so little of the screen beside the header and the page buttons that
-  two rows showed sideways (ts, 2026-12-11), so there the box is as tall as the
-  screen with the browser's toolbar shown (`100svh`): scrolled into view it
+  package's 12 px + 12 px. On desktop and tablet the table has no scroll box
+  of its own (ts, 2026-12-22): it runs at full length, only the page scrolls,
+  as in Raw data, and the header scrolls away with the first rows. The earlier
+  box of 70% of the screen height held the mouse wheel: at its edge the
+  browser handed the scrolling to the page only after a pause, and kept
+  scrolling the page while the table slid under the pointer (both are the
+  browser's normal handling of a scroll box inside a scrolling page). A header
+  fixed by script was offered and not chosen. A table wider than the panel
+  still scrolls sideways in its frame (`.advanced-scroll`), with the scrollbar
+  at the table's end. On a phone (narrower than 640 px, or lower than 500 px
+  when held sideways) the box stays (ts, 2026-12-11): it is as tall as the
+  screen with the browser's toolbar shown (`100svh`), so scrolled into view it
   fills the screen with the header kept in view, and the page buttons sit
-  above and below it (ts chose this over a full-length table without a box). The centered page-size dropdown offers
+  above and below it. The centered page-size dropdown offers
   **50 or 100**, followed by the words "per page" next to the box (not in
   its options; ts, 2026-12-08). The box's arrow sits 4 px from its right
   border instead of SelectInput's 12 px (`.page-size-select`, same in Raw

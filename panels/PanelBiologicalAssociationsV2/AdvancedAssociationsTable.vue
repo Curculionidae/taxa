@@ -404,14 +404,18 @@ onBeforeUnmount(() => { disposed = true; ++imageRequest; document.removeEventLis
   );
 }
 :deep(th), :deep(td) { vertical-align: middle; }
-/* The scroll box keeps the column header in view while scrolling through a
-   page. On a phone (narrow, or the low height of a phone held sideways) 70% of
-   the screen left two to nine rows between the header and the page buttons
-   (ts, 2026-12-11), so there the box is as tall as the screen: scrolled into
-   view it fills it, and the page buttons sit above and below it. `svh` is the
-   height with the browser's toolbar shown, so the whole box fits whether the
-   toolbar is shown or not, and it does not change size while scrolling. */
-.advanced-scroll { max-height: 70vh; }
+/* Desktop and tablet: no scroll box of its own. The table runs at full length
+   and only the page scrolls, as in Raw data; the column header scrolls away
+   with the first rows (ts, 2026-12-22). A box of 70% of the screen height held
+   the mouse wheel: at its edge the browser handed the scrolling to the page
+   only after a pause, and kept scrolling the page while the table slid under
+   the pointer. The box still scrolls sideways when the table is wider.
+   On a phone (narrow, or the low height of a phone held sideways) the box is
+   as tall as the screen and keeps the header in view (ts, 2026-12-11): scrolled
+   into view it fills the screen, and the page buttons sit above and below it.
+   `svh` is the height with the browser's toolbar shown, so the whole box fits
+   whether the toolbar is shown or not, and it does not change size while
+   scrolling. */
 @media (max-width: 639.98px), (max-height: 499.98px) {
   .advanced-scroll { max-height: 100svh; }
 }

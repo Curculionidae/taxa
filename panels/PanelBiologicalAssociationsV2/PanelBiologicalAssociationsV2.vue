@@ -255,11 +255,13 @@
       </template>
 
       <template v-else>
+      <!-- While a table stays on screen for its next page (keepRows), the
+           line is for screen readers only, so the table does not jump. -->
       <div
         v-if="viewMode === 'expert' && rawLoadState === 'loading'"
         data-testid="biological-associations-raw-loading"
         role="status"
-        class="mb-4 text-sm"
+        :class="biologicalAssociations.length ? 'sr-only' : 'mb-4 text-sm'"
       >Loading association records…</div>
       <button
         v-if="selectedGroup"
@@ -275,9 +277,14 @@
         v-model="pagination.page"
         :total="pagination.total"
         :per="pagination.per"
-        @select="(value) => { loadBiologicalAssociations(value) }"
+        @select="(value) => { loadBiologicalAssociations(value, { keepRows: true }) }"
       />
-      <VTable v-if="biologicalAssociations.length" ref="rawTableRoot">
+      <VTable
+        v-if="biologicalAssociations.length"
+        ref="rawTableRoot"
+        :class="{ 'raw-table-busy': rawLoadState === 'loading' }"
+        :aria-busy="rawLoadState === 'loading' ? 'true' : undefined"
+      >
         <VTableHeader class="normal-case">
           <VTableHeaderRow>
             <VTableHeaderCell colspan="2">Subject</VTableHeaderCell>
@@ -474,7 +481,7 @@
         v-model="pagination.page"
         :total="pagination.total"
         :per="pagination.per"
-        @select="(value) => { loadBiologicalAssociations(value) }"
+        @select="(value) => { loadBiologicalAssociations(value, { keepRows: true }) }"
       />
       <div
         v-if="rawLoadState === 'ready' && !isLoading && !loadError && !biologicalAssociations.length"
@@ -574,10 +581,8 @@ import { cachingIndexApi } from './indexRequestCache.js'
 import { associationExportCells, associationTsv, EXPORT_METADATA_KINDS } from './associationExport.js'
 import { isSynonymPage } from '../_shared/synonymPage.js'
 import {
-  indexRelationshipIds,
   readSessionRelationshipPreferences,
   writeSessionRelationshipPreferences,
-  relationshipIdsForSelection,
   selectedRelationshipsForOptions,
   updateRelationshipPreferences
 } from './relationshipPreferences.js'
@@ -708,10 +713,15 @@ const summaryAsSubjectRows = ref([]) // this taxon (or descendants) is the subje
 const summaryAsObjectRows  = ref([]) // this taxon (or descendants) is the object
 const summaryLoaded = ref(false)
 const hasExcludedAssociations = ref(false)
+// Every record of the taxon's index whose participants carry a name: the
+// records TaxonWorks' own taxon query returns, less unnamed OTUs. Raw data
+// cuts its table pages from these (rawScopeRows, ts 2026-12-22); the two
+// lists above split them by direction for the summary.
+const summaryScopeRows = ref([])
 // The Field Assistant's own rows and flag. Above species rank it reads other
 // indexes than Raw data (the two directional ones) and fills in families, so
 // it keeps its result here instead of overwriting Raw data's: Raw data pages
-// and lists its relationships from summaryAs*Rows and hasExcludedAssociations
+// from summaryScopeRows and lists its relationships from summaryAs*Rows
 // (review 2026-12-08, finding 3).
 const standardAsSubjectRows = ref([])
 const standardAsObjectRows = ref([])
@@ -743,8 +753,6 @@ const standardTaxa = ref({ otuById: new Map(), dwcBySpecimen: new Map() })
 const loadError = ref('')
 const selectedRelationships = ref([])
 const relationshipPreferences = ref({})
-const relationshipIdsByName = ref(new Map())
-const relationshipIdsLoaded = ref(false)
 const allAssociationRows = computed(() => [...new Map([
   ...summaryAsSubjectRows.value, ...summaryAsObjectRows.value
 ].map(row => [row.id, row])).values()])
@@ -820,29 +828,39 @@ const advancedTable = ref(null)
 //    (indexRequestCache.js). `indexApi` stands in for makeAPIRequest there.
 const indexCache = new Map()
 const indexApi = cachingIndexApi(makeAPIRequest, indexCache)
-// 2. Raw data keeps the pages it has shown (RAW_PAGE_CACHE_SIZE, newest kept),
-//    keyed by everything that decides a page's records, and returns to the
-//    page it was on after a visit to another view.
-const RAW_PAGE_CACHE_SIZE = 30
-const rawPageCache = new Map()
+// 2. Raw data keeps every record it has built (RAW_RECORD_CACHE_SIZE, newest
+//    kept) instead of whole pages, and returns to the page it was on after a
+//    visit to another view. Each page is cut from the index (rawScopeRows),
+//    so a page made only of records shown before needs no request at all: a
+//    relationship switched back on, 100 -> 50 per page, a page visited again
+//    (ts, 2026-12-22; until then whole pages were kept, ts 2026-12-08).
+const RAW_RECORD_CACHE_SIZE = 3000
+const rawRecordCache = new Map()
 let rawReturnPage = 1
-function rawPageKey(page) {
+function rememberRawRecords(rows) {
+  for (const row of rows) {
+    rawRecordCache.delete(row.id)
+    rawRecordCache.set(row.id, row)
+  }
+  while (rawRecordCache.size > RAW_RECORD_CACHE_SIZE) {
+    rawRecordCache.delete(rawRecordCache.keys().next().value)
+  }
+}
+/**
+ * The index rows of Raw data's table, in the order TaxonWorks pages them: by
+ * id (its API index orders on biological_associations.id), cut down to an
+ * opened group and to the chosen relationships. A drilldown out of the Field
+ * Assistant follows that view's index and the records it counted, so the
+ * relationship choice does not apply to it, as before.
+ */
+function rawScopeRows() {
   const group = selectedGroup.value
+  let rows = group?.fromStandard ? allStandardRows.value : summaryScopeRows.value
   const filterRelationships = !group?.fromStandard && relationshipOptions.value.length > 0
     && selectedRelationships.value.length < relationshipOptions.value.length
-  return JSON.stringify([page, pagination.value.per, rawHasExcluded(),
-    group ? [group.key, !!group.fromStandard, (group.ids || []).join(',')] : null,
-    filterRelationships ? [...selectedRelationships.value].sort() : null])
-}
-/** Whether Raw data has to page by id: a drilldown out of the Field Assistant
- * follows the Field Assistant's index, everything else Raw data's own. */
-function rawHasExcluded() {
-  return selectedGroup.value?.fromStandard ? standardHasExcluded.value : hasExcludedAssociations.value
-}
-function rememberRawPage(key, value) {
-  rawPageCache.delete(key)
-  rawPageCache.set(key, value)
-  while (rawPageCache.size > RAW_PAGE_CACHE_SIZE) rawPageCache.delete(rawPageCache.keys().next().value)
+  if (filterRelationships) rows = filterRowsByRelationships(rows, selectedRelationships.value)
+  const groupIds = group && new Set(group.ids)
+  return rows.filter(row => !groupIds || groupIds.has(row.id)).sort((a, b) => a.id - b.id)
 }
 // 3. OTUs one view has loaded are handed to the others (Advanced <-> Raw data
 //    summary / Field Assistant) instead of being asked for again.
@@ -1116,7 +1134,7 @@ onMounted(() => {
     ++loadRequestId
     // A download under way is not stopped: it finishes for its own taxon.
     indexCache.clear()
-    rawPageCache.clear()
+    rawRecordCache.clear()
     rawReturnPage = 1
     downloadError.value = ''
     downloadWarning.value = ''
@@ -1141,6 +1159,7 @@ onMounted(() => {
     rawLoadState.value = 'idle'
     summaryAsSubjectRows.value = []
     summaryAsObjectRows.value = []
+    summaryScopeRows.value = []
     standardAsSubjectRows.value = []
     standardAsObjectRows.value = []
     standardHasExcluded.value = false
@@ -1179,9 +1198,10 @@ function refreshExpertRelationships() {
   // Return to the complete taxon scope before applying the new server filter.
   selectedGroup.value = null
   forcedSummary.value = false
-  biologicalAssociations.value = []
-  pagination.value = { page: 1, per: rawPer.value, total: 0 }
-  return loadCurrentView()
+  // The table on screen stays, dimmed, until the new one is ready, instead of
+  // emptying on every checkbox (ts, 2026-12-22).
+  pagination.value = { page: 1, per: rawPer.value, total: pagination.value.total }
+  return loadCurrentView({ keepRows: true })
 }
 
 /**
@@ -1209,7 +1229,7 @@ function setRawPerPage(per) {
   rawPer.value = per
   writeRawPerPage(per)
   pagination.value = { ...pagination.value, per, page: Math.floor(firstRecord / per) + 1 }
-  return loadBiologicalAssociations(pagination.value.page)
+  return loadBiologicalAssociations(pagination.value.page, { keepRows: true })
 }
 
 function setViewMode(mode) {
@@ -1236,14 +1256,14 @@ function setViewMode(mode) {
 }
 
 // The error line's Retry: ask TaxonWorks again, not the index cache or the
-// pages Raw data keeps.
+// records Raw data keeps.
 function retryCurrentView() {
   indexCache.clear()
-  rawPageCache.clear()
+  rawRecordCache.clear()
   return loadCurrentView()
 }
 
-async function loadCurrentView() {
+async function loadCurrentView({ keepRows = false } = {}) {
   ++loadRequestId
   isLoading.value = false
   loadError.value = ''
@@ -1266,7 +1286,7 @@ async function loadCurrentView() {
 
   if (!showSummary.value) {
     const requestId = loadRequestId + 1
-    await loadBiologicalAssociations(pagination.value.page)
+    await loadBiologicalAssociations(pagination.value.page, { keepRows })
     if (requestId !== loadRequestId) return
     // The user may have changed mode or opened a group while details loaded.
     if (viewMode.value === 'expert' && !selectedGroup.value && pagination.value.total > props.collapseThreshold) {
@@ -1289,7 +1309,8 @@ async function ensureSummary(requestId) {
       asSubject: summaryAsSubjectRows.value,
       asObject: summaryAsObjectRows.value,
       otuById: standardTaxa.value.otuById,
-      hasExcluded: hasExcludedAssociations.value
+      hasExcluded: hasExcludedAssociations.value,
+      scopeRows: summaryScopeRows.value
     }
   }
   const taxonId = props.taxonId
@@ -1326,7 +1347,7 @@ async function ensureSummary(requestId) {
   otus.forEach(otu => otuById.set(String(otu.id), otu))
   const namedRows = rows.filter(row => associationHasTaxonNames(row, otuById))
   const { asSubject, asObject } = splitAssociationsByDirection(namedRows, subjectIds, objectIds, otuScope)
-  return { asSubject, asObject, otuById, hasExcluded: namedRows.length !== rows.length }
+  return { asSubject, asObject, otuById, hasExcluded: namedRows.length !== rows.length, scopeRows: namedRows }
 }
 
 async function loadSummary() {
@@ -1338,6 +1359,7 @@ async function loadSummary() {
     if (!result || requestId !== loadRequestId) return
     summaryAsSubjectRows.value = result.asSubject
     summaryAsObjectRows.value = result.asObject
+    summaryScopeRows.value = result.scopeRows
     standardTaxa.value = { ...standardTaxa.value, otuById: result.otuById }
     hasExcludedAssociations.value = result.hasExcluded
     selectedRelationships.value = selectedRelationshipsForOptions(
@@ -1350,6 +1372,7 @@ async function loadSummary() {
     if (requestId !== loadRequestId) return
     summaryAsSubjectRows.value = []
     summaryAsObjectRows.value = []
+    summaryScopeRows.value = []
     summaryLoaded.value = false
     rawLoadState.value = 'error'
     loadError.value = 'The association summary could not be loaded.'
@@ -1447,7 +1470,7 @@ async function loadStandardView() {
 
 function retryStandardView() {
   indexCache.clear() // a retry asks TaxonWorks again, also for a degraded index
-  rawPageCache.clear()
+  rawRecordCache.clear()
   standardReady.value = false
   standardLoadState.value = 'idle'
   standardIndexError.value = ''
@@ -1694,7 +1717,7 @@ function retryAdvancedMetadata() {
   if (failedAdvancedCitation.value) return showAdvancedCitations(failedAdvancedCitation.value)
   if (failedAdvancedMetadata.value) {
     indexCache.clear()
-    rawPageCache.clear()
+    rawRecordCache.clear()
     return loadAdvancedRows()
   }
 }
@@ -1906,39 +1929,18 @@ async function fetchDistributions(associationIds, requestId) {
 }
 
 /**
- * Query-string prefix scoping the request to either the taxon (default) or
- * a specific group's association ids (once drilled in from the summary).
- * Built as a literal query string, not an axios params object — id lists
- * need repeated `biological_association_id[]=` entries the same way every
- * other multi-id filter in this file does (see fetchDepictions etc.), which
- * an object passed to axios `params` isn't guaranteed to serialize as.
+ * Query string naming records by id. Built as a literal query string, not an
+ * axios params object: id lists need repeated `biological_association_id[]=`
+ * entries, the same way every other multi-id filter in this file does (see
+ * fetchDepictions etc.), which an object passed to axios `params` isn't
+ * guaranteed to serialize as. Raw data asks only by id since its pages are cut
+ * from the index (ts, 2026-12-22); the taxon scope and the relationship ids
+ * the server filtered by before are no longer needed for it.
  */
-function scopeQueryString(relationshipIds = null) {
+function recordIdScope(ids) {
   const params = new URLSearchParams()
-  if (selectedGroup.value) {
-    selectedGroup.value.ids.forEach((id) => params.append('biological_association_id[]', id))
-  } else {
-    if (coordinatify.value) params.append('otu_query[coordinatify]', 'true')
-    params.append('otu_query[taxon_name_id][]', props.taxonId)
-    params.append('otu_query[descendants]', 'true')
-  }
-  relationshipIds?.forEach((id) => params.append('biological_relationship_id[]', id))
+  ids.forEach((id) => params.append('biological_association_id[]', id))
   return params.toString()
-}
-
-async function ensureRelationshipIds(requestId) {
-  if (relationshipIdsLoaded.value) return true
-  const isCurrent = () => requestId === loadRequestId
-  const relationships = await fetchAllAssociationPages(
-    (page, per) => makeAPIRequest.get('/biological_relationships', {
-      params: { page, per }
-    }),
-    isCurrent
-  )
-  if (!relationships || !isCurrent()) return false
-  relationshipIdsByName.value = indexRelationshipIds(relationships)
-  relationshipIdsLoaded.value = true
-  return true
 }
 
 /**
@@ -2012,193 +2014,52 @@ async function enrichExpertFamilies(basicMap, requestId, onGap = () => {}) {
 // overwriting fresher results with stale ones.
 let loadRequestId = 0
 
-async function loadBiologicalAssociations(page = 1) {
+/**
+ * Show page `page` of Raw data's table. The page's records are cut from the
+ * index (rawScopeRows); records built before come from rawRecordCache, and
+ * only the others are asked for, by id. With `keepRows` the table on screen
+ * stays, dimmed, until the new page is ready: for changes made to the table
+ * itself (relationships, page size, page buttons), not for a switch to another
+ * table (ts, 2026-12-22).
+ */
+async function loadBiologicalAssociations(page = 1, { keepRows = false } = {}) {
+  // The pages are cut from the index, so it has to be there first. A drilldown
+  // out of the Field Assistant brings that view's index along.
+  if (!selectedGroup.value?.fromStandard && !summaryLoaded.value) return loadCurrentView({ keepRows })
   const requestId = ++loadRequestId
-  // A page shown before, with the same size, relationships and group, comes
-  // back from memory at once: no request, no spinner (ts, 2026-12-08).
-  const cacheKey = rawPageKey(page)
-  const cached = rawPageCache.get(cacheKey)
-  if (cached) {
-    loadError.value = ''
-    pagination.value = { ...cached.pagination }
-    biologicalAssociations.value = cached.rows
+  const scopeRows = rawScopeRows()
+  const per = pagination.value.per
+  const total = scopeRows.length
+  page = Math.min(Math.max(1, page), Math.max(1, Math.ceil(total / per)))
+  const pageIds = scopeRows.slice((page - 1) * per, page * per).map(row => row.id)
+  const missing = pageIds.filter(id => !rawRecordCache.has(id))
+  loadError.value = ''
+  pagination.value = { page, per, total }
+  if (!missing.length) {
+    biologicalAssociations.value = pageIds.map(id => rawRecordCache.get(id))
     rawLoadState.value = 'ready'
     isLoading.value = false
     return
   }
   isLoading.value = true
   rawLoadState.value = 'loading'
-  biologicalAssociations.value = []
-  loadError.value = ''
-  // Set when an optional part of the page fell back to less -- a specimen
+  if (!keepRows) biologicalAssociations.value = []
+  // Set when an optional part of a record fell back to less -- a specimen
   // without its locality, a name without its family or accepted name, an OTU
-  // link to itself. The page still shows, as before, but is not kept in
-  // rawPageCache, so the next visit asks again (review 2026-12-08, finding 6).
+  // link to itself. The page still shows, as before, but its new records are
+  // not kept in rawRecordCache, so the next visit asks again (review
+  // 2026-12-08, finding 6).
   let pageHasGaps = false
-  const markGap = () => { pageHasGaps = true }
-
   try {
-    // The full endpoint filters by relationship id, while /basic exposes the
-    // human-readable names used by the dropdown. Resolve that mapping once per
-    // panel instance and let TaxonWorks filter before applying pagination.
-    // A drilldown out of Standard already names its records by id, chosen by
-    // the evidence rule rather than the dropdown. Applying the relationship
-    // filter on top would show fewer records than the count that was clicked.
-    const filterRelationships = !selectedGroup.value?.fromStandard
-      && relationshipOptions.value.length > 0
-      && selectedRelationships.value.length < relationshipOptions.value.length
-    let relationshipIds = null
-    if (filterRelationships) {
-      if (!await ensureRelationshipIds(requestId)) return
-      relationshipIds = relationshipIdsForSelection(
-        selectedRelationships.value,
-        relationshipIdsByName.value
-      )
-      if (!relationshipIds.length) {
-        pagination.value = { page: 1, per: rawPer.value, total: 0 }
-        rawLoadState.value = 'ready'
-        return
-      }
-    }
-
-    let scope = scopeQueryString(relationshipIds)
-    let visibleTotal = null
-    let requestPage = page
-    if (rawHasExcluded()) {
-      // Remove unnamed OTUs before slicing. Query only this page's IDs so the
-      // full endpoint cannot bring excluded rows back or leave holes in pages.
-      const groupIds = selectedGroup.value && new Set(selectedGroup.value.ids)
-      const candidates = selectedGroup.value?.fromStandard
-        ? allStandardRows.value
-        : filterRowsByRelationships(allAssociationRows.value, selectedRelationships.value)
-      const eligible = candidates.filter(row => !groupIds || groupIds.has(row.id))
-      visibleTotal = eligible.length
-      if (!visibleTotal) {
-        pagination.value = { page: 1, per: pagination.value.per, total: 0 }
-        rawLoadState.value = 'ready'
-        return
-      }
-      page = Math.min(page, Math.ceil(visibleTotal / pagination.value.per))
-      const query = new URLSearchParams()
-      eligible.slice((page - 1) * pagination.value.per, page * pagination.value.per)
-        .forEach(row => query.append('biological_association_id[]', row.id))
-      scope = query.toString()
-      requestPage = 1
-    }
-    const params = { per: pagination.value.per, page: requestPage }
-    const response = await useOtuPageRequest(
-      'panel:biological-associations-v2',
-      () => makeAPIRequest.get(`/biological_associations?${scope}`, {
-        params: { ...params, extend: fullExtend }
-      })
-    )
-    const validated = validateAssociationPage(response, requestPage, row => row.id)
-    const { data } = validated
-
-    if (requestId !== loadRequestId) return
-    const associationIds = data.map((d) => d.id)
-
-    const [depictionsMap, distributionsMap, citationsMap, rawBasicMap] = await Promise.all([
-      fetchDepictions(associationIds, requestId, markGap),
-      fetchDistributions(associationIds, requestId),
-      fetchCitations(associationIds, requestId),
-      fetchBasic(`/biological_associations/basic?${scope}`, params)
-    ])
-
-    if (requestId !== loadRequestId) return
-    const basicMap = await enrichExpertFamilies(rawBasicMap, requestId, markGap)
-    if (!basicMap || requestId !== loadRequestId) return
-
-    // Pre-fetch DWC records for CO/FO subjects/objects (grouped by OTU to
-    // avoid duplicate fetches). Supplies both the locality shown in the Area
-    // column and the name (scientificName, authorship included) used for the
-    // label cell. DWC gives the valid name; for a determination under a synonym
-    // makeBiologicalAssociation shows the recorded name instead.
-    const specimensByOtuId = new Map()
-    for (const item of data) {
-      const basic = basicMap.get(item.id)
-      if (!basic) continue
-      for (const [entity, otuId] of [
-        [item.subject, basic.subject_otu_id],
-        [item.object, basic.object_otu_id]
-      ]) {
-        const specimen = resolveSpecimenRef(entity)
-        if (!specimen || !otuId) continue
-        if (!specimensByOtuId.has(otuId)) specimensByOtuId.set(otuId, [])
-        specimensByOtuId.get(otuId).push(specimen)
-      }
-    }
-    const localityByCoId = new Map()
-    const dwcErrors = new Set()
-    await Promise.all(
-      [...specimensByOtuId.entries()].map(async ([otuId, specimens]) => {
-        const records = await fetchDwcForOtu(otuId, dwcErrors, 'raw')
-        for (const specimen of specimens) {
-          // dwc.json also carries AssertedDistribution rows and could hold a
-          // CO and FO sharing a numeric id — match on both id and type.
-          const record = records.find(
-            (r) =>
-              r.dwc_occurrence_object_id === specimen.id &&
-              r.dwc_occurrence_object_type === specimen.type
-          )
-          if (!record) continue
-          const parts = [record.country, record.stateProvince, record.county].filter(Boolean)
-          const lat = record.decimalLatitude  ? Number(record.decimalLatitude)  : null
-          const lon = record.decimalLongitude ? Number(record.decimalLongitude) : null
-          const scientificName = record.scientificName || null
-          if (parts.length || (lat && lon) || record.recordedBy || scientificName || record.family) {
-            localityByCoId.set(specimenKey(specimen), {
-              text: parts.join(': '),
-              lat,
-              lon,
-              recordedBy: record.recordedBy || null,
-              scientificName,
-              family: record.family || null
-            })
-          }
-        }
-      })
-    )
-
-    if (dwcErrors.size) markGap()
-
-    // Name + link target of every participant that is an OTU, from the OTU
-    // records already loaded for this page where there is one. The resolver
-    // never fails -- it names an OTU from its tag instead -- so its requests
-    // are watched here to know whether that happened. A lookup another panel
-    // started and that fails is not seen this way; _shared/otuLink.js stays
-    // as it is (ts, 2026-12-09), so that rare case is accepted.
-    const otuLinkByOtuId = await resolveOtuLinks(
-      data.flatMap((item) => [item.subject, item.object])
-        .filter((e) => e?.base_class === 'Otu')
-        .map((e) => expertOtuById.get(String(e.id)) || e),
-      { request: (url, config) => makeAPIRequest.get(url, config).catch(error => { markGap(); throw error }) }
-    )
-
-    const associations = data.map((item) =>
-      makeBiologicalAssociation(
-        item,
-        depictionsMap.get(item.id)    || [],
-        distributionsMap.get(item.id) || [],
-        citationsMap.get(item.id)     || [],
-        basicMap.get(item.id)         || null,
-        localityByCoId,
-        expertOtuById,
-        otuLinkByOtuId
-      )
-    )
-
-    if (requestId !== loadRequestId) return // superseded by a newer request
-
-    pagination.value = {
-      page: visibleTotal === null ? validated.responsePage || requestPage : page,
-      per: validated.responsePer || pagination.value.per,
-      total: visibleTotal ?? validated.total ?? data.length
-    }
-    biologicalAssociations.value = associations
+    const built = await fetchRawRecords(missing, requestId, () => { pageHasGaps = true })
+    if (!built || requestId !== loadRequestId) return
+    if (!pageHasGaps) rememberRawRecords([...built.values()])
+    // A record the server no longer returns (deleted since the index was
+    // read) is left out rather than shown as an empty row.
+    biologicalAssociations.value = pageIds
+      .map(id => built.get(id) || rawRecordCache.get(id))
+      .filter(Boolean)
     rawLoadState.value = 'ready'
-    if (!pageHasGaps) rememberRawPage(cacheKey, { rows: associations, pagination: { ...pagination.value } })
-
   } catch (e) {
     if (requestId === loadRequestId) {
       biologicalAssociations.value = []
@@ -2214,9 +2075,126 @@ async function loadBiologicalAssociations(page = 1) {
     }
   }
 }
+
+/**
+ * Build Raw data's rows for the records `ids`: the full records, then their
+ * depictions, areas, citations and index rows, families and accepted names,
+ * specimen localities and OTU links. Returns Map<id, row>, or null once a
+ * newer load has replaced this one (requestId).
+ */
+async function fetchRawRecords(ids, requestId, markGap = () => {}) {
+  const isCurrent = () => requestId === loadRequestId
+  const scope = recordIdScope(ids)
+  const params = { per: ids.length, page: 1 }
+  const response = await useOtuPageRequest(
+    'panel:biological-associations-v2',
+    () => makeAPIRequest.get(`/biological_associations?${scope}`, {
+      params: { ...params, extend: fullExtend }
+    })
+  )
+  const { data } = validateAssociationPage(response, 1, row => row.id)
+  if (!isCurrent()) return null
+  const associationIds = data.map((d) => d.id)
+
+  const [depictionsMap, distributionsMap, citationsMap, rawBasicMap] = await Promise.all([
+    fetchDepictions(associationIds, requestId, markGap),
+    fetchDistributions(associationIds, requestId),
+    fetchCitations(associationIds, requestId),
+    fetchBasic(`/biological_associations/basic?${scope}`, params)
+  ])
+
+  if (!isCurrent()) return null
+  const basicMap = await enrichExpertFamilies(rawBasicMap, requestId, markGap)
+  if (!basicMap || !isCurrent()) return null
+
+  // Pre-fetch DWC records for CO/FO subjects/objects (grouped by OTU to
+  // avoid duplicate fetches). Supplies both the locality shown in the Area
+  // column and the name (scientificName, authorship included) used for the
+  // label cell. DWC gives the valid name; for a determination under a synonym
+  // makeBiologicalAssociation shows the recorded name instead.
+  const specimensByOtuId = new Map()
+  for (const item of data) {
+    const basic = basicMap.get(item.id)
+    if (!basic) continue
+    for (const [entity, otuId] of [
+      [item.subject, basic.subject_otu_id],
+      [item.object, basic.object_otu_id]
+    ]) {
+      const specimen = resolveSpecimenRef(entity)
+      if (!specimen || !otuId) continue
+      if (!specimensByOtuId.has(otuId)) specimensByOtuId.set(otuId, [])
+      specimensByOtuId.get(otuId).push(specimen)
+    }
+  }
+  const localityByCoId = new Map()
+  const dwcErrors = new Set()
+  await Promise.all([...specimensByOtuId.entries()].map(async ([otuId, specimens]) => {
+    const records = await fetchDwcForOtu(otuId, dwcErrors, 'raw')
+    for (const specimen of specimens) {
+      // dwc.json also carries AssertedDistribution rows and could hold a
+      // CO and FO sharing a numeric id — match on both id and type.
+      const record = records.find(
+        (r) =>
+          r.dwc_occurrence_object_id === specimen.id &&
+          r.dwc_occurrence_object_type === specimen.type
+      )
+      if (!record) continue
+      const parts = [record.country, record.stateProvince, record.county].filter(Boolean)
+      const lat = record.decimalLatitude  ? Number(record.decimalLatitude)  : null
+      const lon = record.decimalLongitude ? Number(record.decimalLongitude) : null
+      const scientificName = record.scientificName || null
+      if (parts.length || (lat && lon) || record.recordedBy || scientificName || record.family) {
+        localityByCoId.set(specimenKey(specimen), {
+          text: parts.join(': '),
+          lat,
+          lon,
+          recordedBy: record.recordedBy || null,
+          scientificName,
+          family: record.family || null
+        })
+      }
+    }
+  }))
+
+  if (dwcErrors.size) markGap()
+
+  // Name + link target of every participant that is an OTU, from the OTU
+  // records already loaded for this page where there is one. The resolver
+  // never fails -- it names an OTU from its tag instead -- so its requests
+  // are watched here to know whether that happened. A lookup another panel
+  // started and that fails is not seen this way; _shared/otuLink.js stays
+  // as it is (ts, 2026-12-09), so that rare case is accepted.
+  const otuLinkByOtuId = await resolveOtuLinks(
+    data.flatMap((item) => [item.subject, item.object])
+      .filter((e) => e?.base_class === 'Otu')
+      .map((e) => expertOtuById.get(String(e.id)) || e),
+    { request: (url, config) => makeAPIRequest.get(url, config).catch(error => { markGap(); throw error }) }
+  )
+  if (!isCurrent()) return null
+
+  return new Map(data.map((item) => [item.id,
+    makeBiologicalAssociation(
+      item,
+      depictionsMap.get(item.id)    || [],
+      distributionsMap.get(item.id) || [],
+      citationsMap.get(item.id)     || [],
+      basicMap.get(item.id)         || null,
+      localityByCoId,
+      expertOtuById,
+      otuLinkByOtuId
+    )
+  ]))
+}
 </script>
 
 <style scoped>
+/* Raw data's table while its next page loads (keepRows): still readable, but
+   clearly not the new result yet (ts, 2026-12-22). */
+.raw-table-busy {
+  opacity: 0.5;
+  transition: opacity 150ms ease-in;
+}
+
 /* TaxonPages sets its table text one step below the panels beside this one:
    `VTableBody` puts `text-xs` on the `tbody` it owns, while Descendants and
    synonyms, Nomenclature and Type all render their content at `text-sm`.

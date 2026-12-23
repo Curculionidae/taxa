@@ -44,6 +44,8 @@ Toggle between two views (persisted per viewer in `localStorage` as `taxonpages:
 
 ### Figures and citations
 
+- **Figures of the key itself** — figures attached to the root lead are shown under the
+  header, in Full-key view always and in Guided view at the first couplet only.
 - **Per-lead figures** — a lead's own `figures` (from `GET /leads/key/:id`) render in the
   image column at column width, natural aspect, stacked, with the `figure_label` (or a
   truncated caption) below each; click opens the shared

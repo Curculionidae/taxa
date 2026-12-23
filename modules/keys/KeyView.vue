@@ -21,6 +21,12 @@
         <FormatToggle v-model="format" class="mt-1 shrink-0 key-print-hide" />
       </div>
 
+      <!-- figures of the key itself (attached to its root lead); in Guided view only at
+           the start, so they don't push every later couplet down the page -->
+      <div v-if="showKeyFigures" class="mb-6 sm:max-w-[480px]">
+        <LeadFigures :key="route.params.id" :figures="keyFigures" />
+      </div>
+
       <GuidedView
         v-if="format === 'guided'"
         :key-id="route.params.id"
@@ -53,17 +59,19 @@ import { ref, computed, watch, onMounted, provide } from 'vue'
 import { useRoute } from 'vue-router'
 import { makeAPIRequest } from '@/utils/request'
 import TaxonWorks from '@/modules/otus/services/TaxonWorks'
-import { buildNodes, orderedCouplets, terminalOtus, lowestCommonAncestor, descendantOtus } from './lib/tree.js'
+import { buildNodes, rootId, coupletByNumber, orderedCouplets, terminalOtus, lowestCommonAncestor, descendantOtus } from './lib/tree.js'
 import { useKeyImages } from './composables/useKeyImages.js'
 import { useKeyTaxonNames } from './composables/useKeyTaxonNames.js'
 import { useKeyGeography } from './composables/useKeyGeography.js'
 import KeyHeader from './components/KeyHeader.vue'
 import FullKeyView from './components/FullKeyView.vue'
 import GuidedView from './components/GuidedView.vue'
+import LeadFigures from './components/LeadFigures.vue'
 import FormatToggle from './components/FormatToggle.vue'
 import CoupletCitation from './components/CoupletCitation.vue'
 import { readFormat, writeFormat } from './lib/format.js'
 import { buildCompletenessReport, finestRank } from './lib/completeness.js'
+import { getByIds } from './lib/getByIds.js'
 import { effectiveTaxonNameId } from './lib/validTaxonName.js'
 import { citationFullText, primarySource, looksLikeSimpleKey } from './lib/simpleKey.js'
 import { territoryLabel } from './lib/geoNormalize.js'
@@ -99,6 +107,16 @@ const shapeIsSimple = ref(false)
 
 const couplets = computed(() => orderedCouplets(nodes.value))
 const terminalOtuList = computed(() => terminalOtus(nodes.value))
+
+// Figures attached to the key as a whole: TaxonWorks delivers them on the root lead.
+const keyFigures = computed(() => nodes.value[rootId(nodes.value)]?.figures || [])
+const showKeyFigures = computed(() => {
+  if (!keyFigures.value.length) return false
+  if (format.value !== 'guided') return true
+  // same fallback as GuidedView: no or unknown couplet number -> the root couplet
+  const current = coupletByNumber(route.params.couplet, nodes.value)
+  return !current || current.id === rootId(nodes.value)
+})
 
 // Per-lead taxon-image loader (OTU inventory → iNaturalist fallback), consumed by
 // LeadFigures via inject. KeyView is reused across /key/:id navigations, so its
@@ -229,6 +247,11 @@ watch(
     if (!eff.size || !targetTaxa.value.length) {
       geoCompletenessLoading.value = false
       geoExpected.value = { territoriesByTaxonId: new Map(), hasDataByTaxonId: new Set() }
+      return
+    }
+    // The report is published before its OTU ids are known; the probes need them.
+    if (completenessLoading.value) {
+      geoCompletenessLoading.value = true
       return
     }
     // geoExpectedGen: a newer watch run supersedes this one. loadGen (captured
@@ -384,15 +407,14 @@ async function load(id) {
 
 async function loadCitations(leadIds, myGen) {
   if (!leadIds.length) return
-  const qs = new URLSearchParams()
-  qs.set('citation_object_type', 'Lead')
-  qs.append('extend[]', 'source')
-  leadIds.forEach((id) => qs.append('citation_object_id[]', id))
   try {
-    const { data } = await makeAPIRequest.get(`/citations?${qs.toString()}`)
+    const data = await getByIds(makeAPIRequest.get, '/citations', 'citation_object_id[]', leadIds, {
+      citation_object_type: 'Lead',
+      'extend[]': 'source'
+    })
     if (myGen !== loadGen) return
     const map = {}
-    for (const c of Array.isArray(data) ? data : []) {
+    for (const c of data) {
       const key = String(c.citation_object_id)
       ;(map[key] ||= []).push({
         id: c.id,
@@ -418,11 +440,8 @@ function resolveScope(scopeOtuId, nodeMap, myGen) {
     const otuIdToTnId = new Map()
     const terminals = terminalOtus(nodeMap)
     if (terminals.length) {
-      const oq = new URLSearchParams()
-      terminals.forEach((t) => oq.append('otu_id[]', t.id))
-      oq.set('per', '1000')
-      const { data: otuRaw } = await makeAPIRequest.get(`/otus?${oq.toString()}`)
-      for (const o of Array.isArray(otuRaw) ? otuRaw : []) {
+      const otuRows = await getByIds(makeAPIRequest.get, '/otus', 'otu_id[]', terminals.map((t) => t.id))
+      for (const o of otuRows) {
         if (o.taxon_name_id != null) otuIdToTnId.set(o.id, o.taxon_name_id)
       }
     }
@@ -483,12 +502,9 @@ async function resolveScopeFromTerminals(tnIds) {
   const parentOf = new Map()
   let frontier = [...new Set(tnIds)]
   for (let level = 0; level < 15 && frontier.length; level++) {
-    const q = new URLSearchParams()
-    frontier.forEach((id) => q.append('taxon_name_id[]', id))
-    q.set('per', '1000')
-    const { data } = await makeAPIRequest.get(`/taxon_names?${q.toString()}`)
+    const rows = await getByIds(makeAPIRequest.get, '/taxon_names', 'taxon_name_id[]', frontier)
     const next = []
-    for (const r of Array.isArray(data) ? data : []) {
+    for (const r of rows) {
       if (parentOf.has(r.id)) continue
       parentOf.set(r.id, r.parent_id ?? null)
       if (r.parent_id != null && !parentOf.has(r.parent_id)) next.push(r.parent_id)
@@ -533,11 +549,8 @@ async function loadCompleteness(scopeOtuId, nodeMap, myGen) {
     // resolve the terminal taxon-names (validity + valid target) BEFORE the descendants
     // fetch — their ranks drive a rank-scoped descendants query so a large tribe/family
     // scope (Lixini: 557 descendants) isn't silently truncated by a per-page cap (A16).
-    const tq = new URLSearchParams()
-    rawTnIds.forEach((id) => tq.append('taxon_name_id[]', id))
-    tq.set('per', '1000')
-    const { data: tnRaw } = await makeAPIRequest.get(`/taxon_names?${tq.toString()}`)
-    const tnRowById = new Map((Array.isArray(tnRaw) ? tnRaw : []).map((t) => [t.id, t]))
+    const tnRows = await getByIds(makeAPIRequest.get, '/taxon_names', 'taxon_name_id[]', rawTnIds)
+    const tnRowById = new Map(tnRows.map((t) => [t.id, t]))
 
     // Distinct terminal ranks as bare words (finestRank([raw]) normalises a single
     // rank). Every one gets its own rank-scoped descendants fetch below; the actual
@@ -589,11 +602,8 @@ async function loadCompleteness(scopeOtuId, nodeMap, myGen) {
     // needs for its `groups`; fetch the distinct parents and merge them in (dedupe by id)
     const parentIds = [...new Set(descendants.map((d) => d.parentId).filter(Boolean))]
     if (parentIds.length) {
-      const pq = new URLSearchParams()
-      parentIds.forEach((id) => pq.append('taxon_name_id[]', id))
-      pq.set('per', '1000')
-      const { data: parentRaw } = await makeAPIRequest.get(`/taxon_names?${pq.toString()}`)
-      for (const d of Array.isArray(parentRaw) ? parentRaw : []) {
+      const parentRows = await getByIds(makeAPIRequest.get, '/taxon_names', 'taxon_name_id[]', parentIds)
+      for (const d of parentRows) {
         if (descById.has(d.id)) continue
         const row = mapRow(d)
         descendants.push(row)
@@ -626,25 +636,31 @@ async function loadCompleteness(scopeOtuId, nodeMap, myGen) {
     if (myGen !== loadGen) return
     synonymyByOtuId.value = synMap
 
-    // an OTU id per descendant taxon-name, for the report's new-tab links
-    const tnIdToOtuId = {}
-    const dq2 = new URLSearchParams()
-    descendants.forEach((d) => dq2.append('taxon_name_id[]', d.id))
-    dq2.set('per', '1000')
-    const { data: otuRaw2 } = await makeAPIRequest.get(`/otus?${dq2.toString()}`)
-    for (const o of Array.isArray(otuRaw2) ? otuRaw2 : []) {
-      if (o.taxon_name_id != null && !(o.taxon_name_id in tnIdToOtuId)) {
-        tnIdToOtuId[o.taxon_name_id] = o.id
-      }
-    }
-
-    if (myGen !== loadGen) return
-    completenessInput.value = {
+    const input = {
       scopeRank,
       descendants,
       terminalTnIds: [...new Set(terminalTnIds)],
-      tnIdToOtuId,
+      tnIdToOtuId: {},
       outOfScopeTerminals
+    }
+    // Show the result now: the OTU ids below only add links (and serve the geography pass).
+    completenessInput.value = input
+
+    // an OTU id per descendant taxon-name, for the report's new-tab links
+    try {
+      const descOtus = await getByIds(
+        makeAPIRequest.get, '/otus', 'taxon_name_id[]', descendants.map((d) => d.id)
+      )
+      if (myGen !== loadGen) return
+      const tnIdToOtuId = {}
+      for (const o of descOtus) {
+        if (o.taxon_name_id != null && !(o.taxon_name_id in tnIdToOtuId)) {
+          tnIdToOtuId[o.taxon_name_id] = o.id
+        }
+      }
+      completenessInput.value = { ...input, tnIdToOtuId }
+    } catch {
+      // the report stays, without links
     }
   } catch {
     if (myGen === loadGen) completenessInput.value = null

@@ -57,10 +57,12 @@
 </template>
 
 <script setup>
-import { ref, computed, inject, onMounted, onBeforeUnmount } from 'vue'
+import { ref, reactive, computed, inject, onMounted, onBeforeUnmount } from 'vue'
 import { sanitizeAndLinkifyHtml } from '@/utils'
+import { makeAPIRequest } from '@/utils/request'
 import ImageLightbox from '../../../panels/_shared/ImageLightbox.vue'
 import { pickPreview, figureImageId } from '../lib/images.js'
+import { getByIds } from '../lib/getByIds.js'
 
 const props = defineProps({
   // A tree.js node (lead). Reads: figures, targetType, targetId, targetLabel.
@@ -109,7 +111,28 @@ const preview = computed(() => split.value.preview)
 const rest = computed(() => split.value.rest)
 
 const viewer = ref(null)
-const open = (i) => { viewer.value = i }
+const open = (i) => {
+  viewer.value = i
+  loadAttributions()
+}
+
+// /leads/key/:id gives a figure without its image's attribution, so it is looked up
+// when the lightbox opens. imageId -> attribution ({ label } or null once known).
+const attributions = reactive({})
+async function loadAttributions() {
+  const ids = ownFigures.value
+    .filter((f) => !f.attribution)
+    .map(figureImageId)
+    .filter((id) => id && !(id in attributions))
+  try {
+    const rows = await getByIds(makeAPIRequest.get, '/images', 'image_id[]', ids, {
+      'extend[]': 'attribution'
+    })
+    for (const img of rows) attributions[img.id] = img.attribution || null
+  } catch {
+    // the lightbox shows the figure without an attribution
+  }
+}
 
 const apiUrl = (typeof __APP_ENV__ !== 'undefined' && __APP_ENV__.url) || ''
 const token = (typeof __APP_ENV__ !== 'undefined' && __APP_ENV__.project_token) || ''
@@ -147,6 +170,7 @@ const lightboxItems = computed(() =>
     // lightbox can look up the image's citations. The `fig${i}` fallback is a
     // string on purpose — a bare index would be read as a TaxonWorks image id.
     id: f.id ?? figureImageId(f) ?? `fig${i}`,
+    attribution: f.attribution || attributions[figureImageId(f)] || null,
     original: lightboxSrc(f),
     thumb: f.thumb || f.medium || '',
     figure_label: f.figure_label || '',

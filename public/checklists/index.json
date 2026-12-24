@@ -1,5 +1,5 @@
 {
- "updated": "2026-12-13",
+ "updated": "2026-12-24",
  "countries": [
   {
    "key": "afghanistan",
@@ -14,8 +14,8 @@
     38.4737
    ],
    "states": false,
-   "taxa": 97,
-   "records": 102
+   "taxa": 101,
+   "records": 106
   },
   {
    "key": "albania",
@@ -30,8 +30,8 @@
     42.6548
    ],
    "states": false,
-   "taxa": 278,
-   "records": 292
+   "taxa": 287,
+   "records": 301
   },
   {
    "key": "algeria",
@@ -46,8 +46,8 @@
     37.0939
    ],
    "states": false,
-   "taxa": 428,
-   "records": 432
+   "taxa": 464,
+   "records": 469
   },
   {
    "key": "american-samoa",
@@ -158,8 +158,8 @@
     41.2905
    ],
    "states": false,
-   "taxa": 238,
-   "records": 250
+   "taxa": 256,
+   "records": 270
   },
   {
    "key": "australia",
@@ -174,8 +174,8 @@
     -9.2402
    ],
    "states": true,
-   "taxa": 1041,
-   "records": 1288
+   "taxa": 1051,
+   "records": 1301
   },
   {
    "key": "austria",
@@ -190,8 +190,8 @@
     49.0098
    ],
    "states": false,
-   "taxa": 485,
-   "records": 520
+   "taxa": 519,
+   "records": 555
   },
   {
    "key": "azerbaijan",
@@ -206,8 +206,8 @@
     41.8904
    ],
    "states": false,
-   "taxa": 188,
-   "records": 200
+   "taxa": 203,
+   "records": 215
   },
   {
    "key": "bahamas",
@@ -254,8 +254,8 @@
     26.6235
    ],
    "states": false,
-   "taxa": 19,
-   "records": 20
+   "taxa": 21,
+   "records": 23
   },
   {
    "key": "barbados",
@@ -286,8 +286,8 @@
     56.1568
    ],
    "states": false,
-   "taxa": 152,
-   "records": 169
+   "taxa": 165,
+   "records": 182
   },
   {
    "key": "belgium",
@@ -302,8 +302,8 @@
     51.4954
    ],
    "states": false,
-   "taxa": 212,
-   "records": 214
+   "taxa": 232,
+   "records": 234
   },
   {
    "key": "belize",
@@ -318,8 +318,8 @@
     18.4908
    ],
    "states": false,
-   "taxa": 20,
-   "records": 20
+   "taxa": 21,
+   "records": 21
   },
   {
    "key": "benin",
@@ -350,8 +350,8 @@
     28.3584
    ],
    "states": false,
-   "taxa": 5,
-   "records": 6
+   "taxa": 6,
+   "records": 7
   },
   {
    "key": "bolivia",
@@ -398,8 +398,8 @@
     45.2845
    ],
    "states": false,
-   "taxa": 371,
-   "records": 393
+   "taxa": 393,
+   "records": 415
   },
   {
    "key": "botswana",
@@ -430,8 +430,8 @@
     5.2672
    ],
    "states": false,
-   "taxa": 907,
-   "records": 1236
+   "taxa": 915,
+   "records": 1245
   },
   {
    "key": "british-indian-ocean-territory",
@@ -494,8 +494,8 @@
     44.2284
    ],
    "states": false,
-   "taxa": 635,
-   "records": 682
+   "taxa": 650,
+   "records": 697
   },
   {
    "key": "burkina-faso",
@@ -542,8 +542,8 @@
     14.7046
    ],
    "states": false,
-   "taxa": 30,
-   "records": 32
+   "taxa": 31,
+   "records": 33
   },
   {
    "key": "cameroon",
@@ -670,8 +670,8 @@
     53.5694
    ],
    "states": true,
-   "taxa": 895,
-   "records": 1770
+   "taxa": 906,
+   "records": 1805
   },
   {
    "key": "christmas-island",
@@ -718,8 +718,8 @@
     13.5784
    ],
    "states": false,
-   "taxa": 290,
-   "records": 341
+   "taxa": 295,
+   "records": 346
   },
   {
    "key": "comoros",
@@ -766,8 +766,8 @@
     -8.9155
    ],
    "states": false,
-   "taxa": 2,
-   "records": 2
+   "taxa": 3,
+   "records": 3
   },
   {
    "key": "costa-rica",
@@ -814,8 +814,8 @@
     46.547
    ],
    "states": false,
-   "taxa": 443,
-   "records": 469
+   "taxa": 470,
+   "records": 496
   },
   {
    "key": "cuba",
@@ -846,8 +846,8 @@
     35.1871
    ],
    "states": false,
-   "taxa": 118,
-   "records": 118
+   "taxa": 126,
+   "records": 128
   },
   {
    "key": "czech-republic",
@@ -862,8 +862,8 @@
     51.04
    ],
    "states": false,
-   "taxa": 362,
-   "records": 431
+   "taxa": 381,
+   "records": 468
   },
   {
    "key": "democratic-republic-of-the-congo",
@@ -894,8 +894,8 @@
     57.7495
    ],
    "states": false,
-   "taxa": 318,
-   "records": 321
+   "taxa": 322,
+   "records": 326
   },
   {
    "key": "djibouti",
@@ -974,8 +974,8 @@
     31.6565
    ],
    "states": false,
-   "taxa": 60,
-   "records": 62
+   "taxa": 75,
+   "records": 77
   },
   {
    "key": "el-salvador",
@@ -1038,8 +1038,8 @@
     59.6709
    ],
    "states": false,
-   "taxa": 161,
-   "records": 165
+   "taxa": 174,
+   "records": 178
   },
   {
    "key": "ethiopia",
@@ -1102,8 +1102,8 @@
     -12.4753
    ],
    "states": false,
-   "taxa": 136,
-   "records": 162
+   "taxa": 137,
+   "records": 163
   },
   {
    "key": "finland",
@@ -1118,8 +1118,8 @@
     70.0753
    ],
    "states": false,
-   "taxa": 154,
-   "records": 156
+   "taxa": 166,
+   "records": 168
   },
   {
    "key": "france",
@@ -1144,8 +1144,8 @@
     }
    ],
    "states": false,
-   "taxa": 793,
-   "records": 873
+   "taxa": 847,
+   "records": 993
   },
   {
    "key": "french-guiana",
@@ -1161,8 +1161,8 @@
     5.7446
    ],
    "states": false,
-   "taxa": 35,
-   "records": 36
+   "taxa": 37,
+   "records": 39
   },
   {
    "key": "french-polynesia",
@@ -1177,8 +1177,8 @@
     -7.8988
    ],
    "states": false,
-   "taxa": 188,
-   "records": 220
+   "taxa": 187,
+   "records": 221
   },
   {
    "key": "french-southern-territories",
@@ -1242,8 +1242,8 @@
     43.5758
    ],
    "states": false,
-   "taxa": 907,
-   "records": 1087
+   "taxa": 915,
+   "records": 1095
   },
   {
    "key": "germany",
@@ -1258,8 +1258,8 @@
     55.0653
    ],
    "states": false,
-   "taxa": 636,
-   "records": 1111
+   "taxa": 652,
+   "records": 1162
   },
   {
    "key": "ghana",
@@ -1306,8 +1306,8 @@
     41.7505
    ],
    "states": false,
-   "taxa": 780,
-   "records": 955
+   "taxa": 798,
+   "records": 986
   },
   {
    "key": "greenland",
@@ -1355,8 +1355,8 @@
     16.5131
    ],
    "states": false,
-   "taxa": 29,
-   "records": 31
+   "taxa": 40,
+   "records": 42
   },
   {
    "key": "guam",
@@ -1387,8 +1387,8 @@
     17.816
    ],
    "states": false,
-   "taxa": 205,
-   "records": 230
+   "taxa": 206,
+   "records": 231
   },
   {
    "key": "guernsey",
@@ -1531,8 +1531,8 @@
     48.5692
    ],
    "states": false,
-   "taxa": 974,
-   "records": 1100
+   "taxa": 978,
+   "records": 1106
   },
   {
    "key": "iceland",
@@ -1563,8 +1563,8 @@
     35.4954
    ],
    "states": false,
-   "taxa": 719,
-   "records": 1174
+   "taxa": 725,
+   "records": 1194
   },
   {
    "key": "indonesia",
@@ -1579,8 +1579,8 @@
     5.9101
    ],
    "states": false,
-   "taxa": 849,
-   "records": 1235
+   "taxa": 853,
+   "records": 1240
   },
   {
    "key": "iran",
@@ -1595,8 +1595,8 @@
     39.7715
    ],
    "states": false,
-   "taxa": 313,
-   "records": 336
+   "taxa": 340,
+   "records": 363
   },
   {
    "key": "iraq",
@@ -1611,8 +1611,8 @@
     37.3749
    ],
    "states": false,
-   "taxa": 44,
-   "records": 50
+   "taxa": 49,
+   "records": 55
   },
   {
    "key": "ireland",
@@ -1627,8 +1627,8 @@
     55.384
    ],
    "states": false,
-   "taxa": 73,
-   "records": 74
+   "taxa": 79,
+   "records": 80
   },
   {
    "key": "israel",
@@ -1643,8 +1643,8 @@
     33.4067
    ],
    "states": false,
-   "taxa": 99,
-   "records": 105
+   "taxa": 116,
+   "records": 122
   },
   {
    "key": "italy",
@@ -1659,8 +1659,8 @@
     47.0852
    ],
    "states": false,
-   "taxa": 1088,
-   "records": 1179
+   "taxa": 1140,
+   "records": 1247
   },
   {
    "key": "jamaica",
@@ -1691,8 +1691,8 @@
     45.5204
    ],
    "states": false,
-   "taxa": 430,
-   "records": 580
+   "taxa": 436,
+   "records": 587
   },
   {
    "key": "jordan",
@@ -1707,8 +1707,8 @@
     33.3717
    ],
    "states": false,
-   "taxa": 28,
-   "records": 28
+   "taxa": 31,
+   "records": 31
   },
   {
    "key": "kazakhstan",
@@ -1723,8 +1723,8 @@
     55.4337
    ],
    "states": false,
-   "taxa": 571,
-   "records": 653
+   "taxa": 597,
+   "records": 699
   },
   {
    "key": "kenya",
@@ -1788,8 +1788,8 @@
     30.0982
    ],
    "states": false,
-   "taxa": 3,
-   "records": 3
+   "taxa": 4,
+   "records": 4
   },
   {
    "key": "kyrgyzstan",
@@ -1804,8 +1804,8 @@
     43.2617
    ],
    "states": false,
-   "taxa": 189,
-   "records": 194
+   "taxa": 194,
+   "records": 199
   },
   {
    "key": "laos",
@@ -1820,8 +1820,8 @@
     22.4955
    ],
    "states": false,
-   "taxa": 30,
-   "records": 32
+   "taxa": 32,
+   "records": 34
   },
   {
    "key": "latvia",
@@ -1836,8 +1836,8 @@
     58.0751
    ],
    "states": false,
-   "taxa": 178,
-   "records": 182
+   "taxa": 193,
+   "records": 197
   },
   {
    "key": "lebanon",
@@ -1852,8 +1852,8 @@
     34.6875
    ],
    "states": false,
-   "taxa": 84,
-   "records": 91
+   "taxa": 89,
+   "records": 96
   },
   {
    "key": "lesotho",
@@ -1900,8 +1900,8 @@
     33.1812
    ],
    "states": false,
-   "taxa": 42,
-   "records": 42
+   "taxa": 53,
+   "records": 53
   },
   {
    "key": "liechtenstein",
@@ -1916,8 +1916,8 @@
     47.2628
    ],
    "states": false,
-   "taxa": 47,
-   "records": 47
+   "taxa": 52,
+   "records": 52
   },
   {
    "key": "lithuania",
@@ -1932,8 +1932,8 @@
     56.4426
    ],
    "states": false,
-   "taxa": 150,
-   "records": 151
+   "taxa": 163,
+   "records": 164
   },
   {
    "key": "luxembourg",
@@ -1948,8 +1948,8 @@
     50.175
    ],
    "states": false,
-   "taxa": 146,
-   "records": 148
+   "taxa": 161,
+   "records": 163
   },
   {
    "key": "macao",
@@ -1980,8 +1980,8 @@
     -11.9436
    ],
    "states": false,
-   "taxa": 538,
-   "records": 542
+   "taxa": 544,
+   "records": 550
   },
   {
    "key": "malawi",
@@ -2012,8 +2012,8 @@
     7.3558
    ],
    "states": false,
-   "taxa": 208,
-   "records": 225
+   "taxa": 210,
+   "records": 227
   },
   {
    "key": "maldives",
@@ -2060,8 +2060,8 @@
     36.0824
    ],
    "states": false,
-   "taxa": 134,
-   "records": 134
+   "taxa": 140,
+   "records": 140
   },
   {
    "key": "marshall-islands",
@@ -2076,8 +2076,8 @@
     14.7214
    ],
    "states": false,
-   "taxa": 3,
-   "records": 3
+   "taxa": 4,
+   "records": 4
   },
   {
    "key": "martinique",
@@ -2142,8 +2142,8 @@
     -12.6625
    ],
    "states": false,
-   "taxa": 7,
-   "records": 7
+   "taxa": 8,
+   "records": 8
   },
   {
    "key": "mexico",
@@ -2158,8 +2158,8 @@
     32.7128
    ],
    "states": false,
-   "taxa": 461,
-   "records": 753
+   "taxa": 466,
+   "records": 762
   },
   {
    "key": "micronesia",
@@ -2190,8 +2190,8 @@
     48.486
    ],
    "states": false,
-   "taxa": 335,
-   "records": 365
+   "taxa": 344,
+   "records": 374
   },
   {
    "key": "monaco",
@@ -2222,8 +2222,8 @@
     52.1296
    ],
    "states": false,
-   "taxa": 161,
-   "records": 172
+   "taxa": 172,
+   "records": 183
   },
   {
    "key": "montenegro",
@@ -2238,8 +2238,8 @@
     43.5479
    ],
    "states": false,
-   "taxa": 155,
-   "records": 193
+   "taxa": 171,
+   "records": 209
   },
   {
    "key": "montserrat",
@@ -2270,8 +2270,8 @@
     35.9265
    ],
    "states": false,
-   "taxa": 348,
-   "records": 357
+   "taxa": 377,
+   "records": 387
   },
   {
    "key": "mozambique",
@@ -2302,8 +2302,8 @@
     28.5385
    ],
    "states": false,
-   "taxa": 249,
-   "records": 260
+   "taxa": 251,
+   "records": 262
   },
   {
    "key": "namibia",
@@ -2334,8 +2334,8 @@
     30.4169
    ],
    "states": false,
-   "taxa": 55,
-   "records": 56
+   "taxa": 57,
+   "records": 58
   },
   {
    "key": "netherlands",
@@ -2350,8 +2350,8 @@
     53.5581
    ],
    "states": false,
-   "taxa": 494,
-   "records": 509
+   "taxa": 504,
+   "records": 519
   },
   {
    "key": "new-caledonia",
@@ -2382,8 +2382,8 @@
     -8.5432
    ],
    "states": false,
-   "taxa": 619,
-   "records": 864
+   "taxa": 649,
+   "records": 903
   },
   {
    "key": "nicaragua",
@@ -2398,8 +2398,8 @@
     15.031
    ],
    "states": false,
-   "taxa": 45,
-   "records": 47
+   "taxa": 46,
+   "records": 48
   },
   {
    "key": "niger",
@@ -2495,8 +2495,8 @@
     42.3703
    ],
    "states": false,
-   "taxa": 204,
-   "records": 214
+   "taxa": 220,
+   "records": 230
   },
   {
    "key": "northern-mariana-islands",
@@ -2528,8 +2528,8 @@
     80.7701
    ],
    "states": false,
-   "taxa": 460,
-   "records": 489
+   "taxa": 461,
+   "records": 490
   },
   {
    "key": "oman",
@@ -2560,8 +2560,8 @@
     37.0545
    ],
    "states": false,
-   "taxa": 97,
-   "records": 115
+   "taxa": 99,
+   "records": 117
   },
   {
    "key": "palau",
@@ -2592,8 +2592,8 @@
     9.6293
    ],
    "states": false,
-   "taxa": 119,
-   "records": 126
+   "taxa": 120,
+   "records": 127
   },
   {
    "key": "papua-new-guinea",
@@ -2608,8 +2608,8 @@
     -1.3464
    ],
    "states": false,
-   "taxa": 671,
-   "records": 886
+   "taxa": 672,
+   "records": 887
   },
   {
    "key": "paraguay",
@@ -2656,8 +2656,8 @@
     21.1184
    ],
    "states": false,
-   "taxa": 965,
-   "records": 1067
+   "taxa": 967,
+   "records": 1071
   },
   {
    "key": "pitcairn-islands",
@@ -2688,8 +2688,8 @@
     54.8383
    ],
    "states": false,
-   "taxa": 394,
-   "records": 429
+   "taxa": 416,
+   "records": 466
   },
   {
    "key": "portugal",
@@ -2704,8 +2704,8 @@
     42.1536
    ],
    "states": false,
-   "taxa": 281,
-   "records": 324
+   "taxa": 318,
+   "records": 370
   },
   {
    "key": "puerto-rico",
@@ -2736,8 +2736,8 @@
     26.1601
    ],
    "states": false,
-   "taxa": 1,
-   "records": 1
+   "taxa": 2,
+   "records": 2
   },
   {
    "key": "reunion",
@@ -2769,8 +2769,8 @@
     48.2748
    ],
    "states": false,
-   "taxa": 697,
-   "records": 864
+   "taxa": 726,
+   "records": 894
   },
   {
    "key": "russia",
@@ -2785,8 +2785,8 @@
     81.8587
    ],
    "states": true,
-   "taxa": 953,
-   "records": 3647
+   "taxa": 986,
+   "records": 3775
   },
   {
    "key": "rwanda",
@@ -2962,8 +2962,8 @@
     32.1213
    ],
    "states": false,
-   "taxa": 28,
-   "records": 47
+   "taxa": 32,
+   "records": 51
   },
   {
    "key": "senegal",
@@ -2994,8 +2994,8 @@
     46.1739
    ],
    "states": false,
-   "taxa": 256,
-   "records": 268
+   "taxa": 277,
+   "records": 289
   },
   {
    "key": "seychelles",
@@ -3027,7 +3027,7 @@
    ],
    "states": false,
    "taxa": 17,
-   "records": 17
+   "records": 18
   },
   {
    "key": "singapore",
@@ -3058,8 +3058,8 @@
     49.6018
    ],
    "states": false,
-   "taxa": 639,
-   "records": 727
+   "taxa": 655,
+   "records": 747
   },
   {
    "key": "slovenia",
@@ -3074,8 +3074,8 @@
     46.864
    ],
    "states": false,
-   "taxa": 261,
-   "records": 276
+   "taxa": 279,
+   "records": 295
   },
   {
    "key": "solomon-islands",
@@ -3154,8 +3154,8 @@
     38.6243
    ],
    "states": false,
-   "taxa": 93,
-   "records": 95
+   "taxa": 98,
+   "records": 101
   },
   {
    "key": "south-sudan",
@@ -3178,17 +3178,16 @@
    "file": "spain.json",
    "name": "Spain",
    "iso2": "ES",
-   "shape": null,
-   "fallback": "Spain",
+   "shape": "GeographicArea/210",
    "bbox": [
     -18.1672,
-    27.6422,
+    27.6425,
     4.3371,
     43.7934
    ],
    "states": false,
-   "taxa": 1035,
-   "records": 1152
+   "taxa": 1097,
+   "records": 1225
   },
   {
    "key": "sri-lanka",
@@ -3203,8 +3202,8 @@
     9.8259
    ],
    "states": false,
-   "taxa": 87,
-   "records": 90
+   "taxa": 90,
+   "records": 103
   },
   {
    "key": "sudan",
@@ -3251,8 +3250,8 @@
     69.0364
    ],
    "states": false,
-   "taxa": 227,
-   "records": 229
+   "taxa": 243,
+   "records": 245
   },
   {
    "key": "switzerland",
@@ -3267,8 +3266,8 @@
     47.8012
    ],
    "states": false,
-   "taxa": 324,
-   "records": 335
+   "taxa": 353,
+   "records": 370
   },
   {
    "key": "syria",
@@ -3283,8 +3282,8 @@
     37.3249
    ],
    "states": false,
-   "taxa": 496,
-   "records": 503
+   "taxa": 507,
+   "records": 514
   },
   {
    "key": "taiwan",
@@ -3315,8 +3314,8 @@
     41.04
    ],
    "states": false,
-   "taxa": 159,
-   "records": 165
+   "taxa": 164,
+   "records": 170
   },
   {
    "key": "tanzania",
@@ -3331,8 +3330,8 @@
     -0.9858
    ],
    "states": false,
-   "taxa": 401,
-   "records": 727
+   "taxa": 402,
+   "records": 729
   },
   {
    "key": "thailand",
@@ -3347,8 +3346,8 @@
     20.444
    ],
    "states": false,
-   "taxa": 34,
-   "records": 37
+   "taxa": 36,
+   "records": 40
   },
   {
    "key": "timor-leste",
@@ -3427,8 +3426,8 @@
     37.3452
    ],
    "states": false,
-   "taxa": 143,
-   "records": 147
+   "taxa": 160,
+   "records": 164
   },
   {
    "key": "turkey",
@@ -3443,8 +3442,8 @@
     42.0988
    ],
    "states": false,
-   "taxa": 990,
-   "records": 1150
+   "taxa": 1022,
+   "records": 1233
   },
   {
    "key": "turkmenistan",
@@ -3459,8 +3458,8 @@
     42.7912
    ],
    "states": false,
-   "taxa": 154,
-   "records": 165
+   "taxa": 163,
+   "records": 174
   },
   {
    "key": "turks-and-caicos-islands",
@@ -3507,8 +3506,8 @@
     52.3689
    ],
    "states": false,
-   "taxa": 1369,
-   "records": 18549
+   "taxa": 1376,
+   "records": 18575
   },
   {
    "key": "united-arab-emirates",
@@ -3523,8 +3522,8 @@
     26.0736
    ],
    "states": false,
-   "taxa": 19,
-   "records": 35
+   "taxa": 20,
+   "records": 36
   },
   {
    "key": "united-kingdom",
@@ -3539,8 +3538,8 @@
     60.8479
    ],
    "states": false,
-   "taxa": 333,
-   "records": 347
+   "taxa": 338,
+   "records": 355
   },
   {
    "key": "united-states",
@@ -3555,8 +3554,8 @@
     71.4125
    ],
    "states": true,
-   "taxa": 1248,
-   "records": 4469
+   "taxa": 1317,
+   "records": 4653
   },
   {
    "key": "united-states-minor-outlying-islands",
@@ -3604,8 +3603,8 @@
     45.5587
    ],
    "states": false,
-   "taxa": 218,
-   "records": 224
+   "taxa": 224,
+   "records": 230
   },
   {
    "key": "vanuatu",
@@ -3652,8 +3651,8 @@
     23.3663
    ],
    "states": false,
-   "taxa": 77,
-   "records": 80
+   "taxa": 79,
+   "records": 82
   },
   {
    "key": "virgin-islands-u-s",
@@ -3738,7 +3737,7 @@
   }
  ],
  "unplaced": {
-  "records": 5593,
-  "taxa": 2293
+  "records": 5620,
+  "taxa": 2310
  }
 }

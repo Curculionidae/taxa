@@ -4,9 +4,9 @@ The package's built-in descendants panel, unchanged, plus curator-mode pencils. 
 `panel:overlay-descendants`, used instead of `panel:descendants` in `config/taxa_page.yml`.
 Experimental (2026-10-19).
 
-For everyone, only the page's own synonyms and its direct descendants are clickable. Synonyms of
-the descendants (on a genus page: the species' synonyms) and deeper expanded branches read as
-plain text. This is a scoped style in `OverlayPanelDescendants.vue` only: the links stay in the
+For everyone, synonyms of the descendants (on a genus page: the species' synonyms) are not
+clickable at any depth and read as plain text, so the valid names stand out. The page's own
+synonyms and every valid name, also in expanded branches, stay links. This is a scoped style in `OverlayPanelDescendants.vue` only: the links stay in the
 HTML (no hydration mismatch, and the curator lookup still reads their hrefs), they just take the
 text colour and ignore clicks. Curator pencils keep working on all of them.
 

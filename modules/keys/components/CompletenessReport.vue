@@ -98,18 +98,18 @@
       </section>
 
       <p v-if="!geoGroups.length && !geoUngrouped.length" class="text-base-soft">
-        No {{ report.targetRank }} in the key's scope is recorded from {{ geo.label }} yet.
+        No {{ report.targetRank }} in the key's scope is in the checklist of {{ geo.label }}.
       </p>
 
       <!-- 2. everything not recorded from the selection -->
       <section v-if="notRecorded.length">
-        <h4 class="font-medium text-base-content">Not recorded from {{ geo.label }}</h4>
+        <h4 class="font-medium text-base-content">Not in the checklist of {{ geo.label }}</h4>
         <ul class="ml-4 mt-1 space-y-0.5 text-base-content">
           <li v-for="m in notRecorded" :key="m.taxon.id">
             <TaxRefLink :taxon="m.taxon" /><span
               v-if="m.geoStatus === 'unknown'"
               class="text-xs text-base-soft"
-            >&nbsp;— no distribution data</span>
+            >&nbsp;({{ NAME_RANKS.includes(normRank(m.taxon.rank)) ? 'only the species is listed' : "can't be matched to the checklists" }})</span>
           </li>
         </ul>
       </section>
@@ -120,6 +120,8 @@
 <script setup>
 import { computed } from 'vue'
 import TaxRefLink from './TaxRefLink.vue'
+import { NAME_RANKS } from '../lib/checklistMatch.js'
+import { normRank } from '../lib/completeness.js'
 
 const props = defineProps({
   report: { type: Object, required: true },
@@ -145,8 +147,7 @@ const geoUngrouped = computed(() =>
   props.report.ungrouped.filter((m) => m.geoStatus === 'in')
 )
 
-// Geography section 2: everything with distribution info that is not in the
-// selection (recorded elsewhere), plus the taxa with no distribution data.
+// Geography section 2: everything that is not in the selected checklists.
 const notRecorded = computed(() =>
   allMembers.value
     .filter((m) => m.geoStatus === 'out' || m.geoStatus === 'unknown')

@@ -25,7 +25,7 @@ test('no geoScope: report is unchanged, no geographic block', () => {
   assert.equal(r.geographic, undefined)
 })
 
-test('member taxon refs carry a non-empty rank string (probeTaxa needs it)', () => {
+test('member taxon refs carry a non-empty rank string (the checklist match needs it)', () => {
   const r = buildCompletenessReport(BASE)
   assert.equal(typeof r.ungrouped[0].taxon.rank, 'string')
   assert.ok(r.ungrouped[0].taxon.rank.length > 0)
@@ -54,7 +54,7 @@ test('geoScope present: second measure scoped to the selected territories', () =
         [20, new Set(['FR', 'russia-european'])], // B: in area, keyed
         [30, new Set(['west-siberia'])], // C: keyed, but OUT of area
         [40, new Set(['PL'])] // D: in area, NOT keyed
-        // E (50): no distribution data -> unknown
+        // E (50): no entry -> unknown
       ])
     }
   })
@@ -86,51 +86,6 @@ test('geoScope present: second measure scoped to the selected territories', () =
       ['E', 'unknown']
     ]
   )
-})
-
-test('geoScope: hasDataByTaxonId supplied but empty -> behaviour unchanged', () => {
-  const r = buildCompletenessReport({
-    ...BASE,
-    geoScope: {
-      label: 'Europe',
-      effectiveKeys: new Set(['DE', 'FR', 'PL', 'russia-european']),
-      territoriesByTaxonId: new Map([
-        [10, new Set(['DE'])], // A: in area, keyed
-        [20, new Set(['FR', 'russia-european'])], // B: in area, keyed
-        [30, new Set(['west-siberia'])], // C: keyed, but OUT of area
-        [40, new Set(['PL'])] // D: in area, NOT keyed
-        // E (50): no distribution data
-      ]),
-      hasDataByTaxonId: new Set() // supplied, but empty -> a no-op
-    }
-  })
-
-  assert.deepEqual(r.geographic.unknownExpected, ['E'])
-  assert.equal(r.geographic.expectedCount, 3) // A, B, D
-})
-
-test('geoScope: hasDataByTaxonId contains E -> E moves from unknown to out', () => {
-  const r = buildCompletenessReport({
-    ...BASE,
-    geoScope: {
-      label: 'Europe',
-      effectiveKeys: new Set(['DE', 'FR', 'PL', 'russia-european']),
-      territoriesByTaxonId: new Map([
-        [10, new Set(['DE'])], // A: in area, keyed
-        [20, new Set(['FR', 'russia-european'])], // B: in area, keyed
-        [30, new Set(['west-siberia'])], // C: keyed, but OUT of area
-        [40, new Set(['PL'])] // D: in area, NOT keyed
-        // E (50): no territory entry, but has a record somewhere
-      ]),
-      hasDataByTaxonId: new Set([50])
-    }
-  })
-
-  // E has data somewhere but none in a selected territory -> 'out', not 'unknown'
-  assert.deepEqual(r.geographic.unknownExpected, [])
-  assert.equal(r.geographic.expectedCount, 3) // still A, B, D
-  // E is not a keyed terminal, so it does not join outOfAreaTerminals
-  assert.deepEqual(r.geographic.outOfAreaTerminals, ['C'])
 })
 
 test('no geoScope: members carry no geoStatus', () => {
@@ -173,4 +128,30 @@ test('geoScope: every in-area expected taxon keyed -> geographic.isComplete', ()
   assert.deepEqual(r.geographic.unknownExpected, [])
   assert.deepEqual(r.geographic.outOfAreaTerminals, [])
   assert.equal(r.geographic.isComplete, true)
+})
+
+test('geography: no count when the checklists carry none of the target taxa', () => {
+  const report = (territoriesByTaxonId) => buildCompletenessReport({
+    ...BASE,
+    geoScope: { label: 'Austria', effectiveKeys: new Set(['austria']), territoriesByTaxonId }
+  }).geographic
+  assert.equal(report(new Map()).isUnavailable, true)
+  assert.equal(report(new Map([[10, new Set()]])).isUnavailable, false)
+})
+
+test('geography: not complete while a taxon missing from the key is unclear', () => {
+  const report = (extra) => buildCompletenessReport({
+    ...BASE,
+    geoScope: {
+      label: 'Austria',
+      effectiveKeys: new Set(['austria']),
+      // A in the area and keyed, B unclear but keyed, C and D not in the area
+      territoriesByTaxonId: new Map([
+        [10, new Set(['austria'])], [30, new Set()], [40, new Set()], ...extra
+      ])
+    }
+  }).geographic
+  assert.equal(report([]).unclearCount, 1) // E
+  assert.equal(report([]).isComplete, false)
+  assert.equal(report([[50, new Set()]]).isComplete, true)
 })

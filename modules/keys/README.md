@@ -103,6 +103,16 @@ A chip showing the finest rank the key operates at and how many valid descendant
 - Every name with a known OTU is a clickable link to its taxon page (opens in new tab)
 - Report works for any key structure; completeness derived from the key tree itself (couplets + taxa chip always show)
 
+### Area filter
+
+"Areas" in the header limits the key to one or more country checklists. The areas on offer are exactly the checklists of `modules/checklists`, and the answer comes from its cache (`public/checklists/`): `index.json` when the picker opens, one `countries/<key>.json` per selected area. No TaxonWorks request per taxon, so it is only as current as the last cache build (the picker shows the date).
+
+- A taxon counts as in the area when a selected checklist lists it, or for a higher taxon any of its species (`lib/checklistMatch.js`: by OTU id or by valid name at its rank; reassessed records don't count). A record identified only to genus or higher is not in the checklists.
+- Any other taxon is dimmed ("not in the checklist of ..."), also when it has no distribution records at all. A rank the checklists don't carry (section, supertribe) is never dimmed, nor is a subspecies when a selected checklist lists its species but not that subspecies (the record may just not be identified further). If only another subspecies is listed, it is dimmed.
+- The header gets a second completeness chip for the selected areas. Taxa missing from the key that can't be judged are given as "unclear", and the chip is not "complete" while there are any.
+- If the checklists carry none of the key's ranks (a key to sections), the chip says so instead of counting.
+- Whatever fails to load is named next to the "Areas" button; opening the list tries again. If one of several selected checklists is missing, taxa in the others still count as in the area, the rest are not dimmed, and there is no area count. A saved selection waits until the list of checklists has loaded.
+
 ### Synonymized target names
 
 When a couplet's target OTU is a junior synonym, it renders as "*Name as in key* [= *Valid name*]" with the valid name in muted text.

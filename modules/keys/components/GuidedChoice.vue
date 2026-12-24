@@ -5,7 +5,7 @@
        white-on-near-black in dark mode (unreadable); do not reintroduce it. (A3) -->
   <div class="rounded border border-base-muted bg-base-foreground p-4 flex flex-col gap-3 transition-opacity"
        :class="dimmed ? 'opacity-40' : ''"
-       :title="dimmed ? `leads only outside ${dimmedLabel}` : undefined"
+       :title="dimmed ? `no taxon here is in the checklist of ${dimmedLabel}` : undefined"
        :style="{ boxShadow: 'var(--tp-card-shadow) 0 2px 4px 0' }">
     <p class="[&_i]:italic leading-relaxed">
       <LeadText :node="choice" :citations="citations" @open-citation="$emit('open-citation', $event)" />

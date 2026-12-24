@@ -71,15 +71,22 @@
       <GeographyPicker
         class="key-print-hide"
         :model-value="geoSelection"
-        :groupings="geoGroupings"
-        :territories="geoTerritories"
+        :checklists="geoChecklists"
+        :updated="geoUpdated"
         :loading="geoLoading"
         @update:model-value="$emit('update:geoSelection', $event)"
         @open="$emit('geoOpen')"
       />
+      <span v-if="geoError" class="py-0.5 text-danger key-print-hide">
+        {{ geoError }} Open the area list to try again.
+      </span>
 
+      <span
+        v-if="completeness?.geographic?.isUnavailable && !geoLoading"
+        class="border border-base-muted rounded px-2 py-0.5"
+      >{{ completeness.geographic.label }}: can't be told from the checklists</span>
       <button
-        v-if="completeness && completeness.geographic"
+        v-else-if="completeness && completeness.geographic"
         type="button"
         :disabled="geoLoading"
         class="border rounded px-2 py-0.5 transition-colors"
@@ -95,7 +102,7 @@
         ? 'loading…'
         : completeness.geographic.isComplete
           ? `complete (${completeness.geographic.expectedCount})`
-          : `${completeness.geographic.keyedCount} / ${completeness.geographic.expectedCount}` }}</button>
+          : `${completeness.geographic.keyedCount} / ${completeness.geographic.expectedCount}${completeness.geographic.unclearCount ? `, ${completeness.geographic.unclearCount} unclear` : ''}` }}</button>
 
       <button
         v-if="references.length > 1 || (references.length === 1 && !references[0].isPrimary)"
@@ -149,13 +156,11 @@ const props = defineProps({
   completenessLoading: { type: Boolean, default: false },
   references: { type: Array, default: () => [] },
   primaryCitation: { type: String, default: null },
-  geoGroupings: { type: Array, default: () => [] },
-  geoTerritories: { type: Array, default: () => [] },
+  geoChecklists: { type: Array, default: () => [] },
+  geoUpdated: { type: String, default: '' },
+  geoError: { type: String, default: '' },
   geoLoading: { type: Boolean, default: false },
-  geoSelection: {
-    type: Object,
-    default: () => ({ groupings: [], territories: [] })
-  }
+  geoSelection: { type: Array, default: () => [] }
 })
 defineEmits(['update:geoSelection', 'geoOpen'])
 

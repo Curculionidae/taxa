@@ -13,8 +13,8 @@
       v-if="hasSelection"
       type="button"
       class="relative z-50 -ml-px rounded-r border border-base-muted px-1.5 py-0.5 text-base-soft hover:text-danger transition-colors"
-      aria-label="Clear geography filter"
-      title="Clear geography filter"
+      aria-label="Clear area filter"
+      title="Clear area filter"
       @click="clear"
     >&times;</button>
 
@@ -22,41 +22,29 @@
       <button
         type="button"
         class="fixed inset-0 z-40 cursor-default"
-        aria-label="Close geography filter"
+        aria-label="Close area filter"
         @click="open = false"
       />
       <div
-        class="absolute right-0 z-50 mt-1 max-h-80 w-60 overflow-y-auto rounded border border-base-muted bg-base-foreground p-2 text-base-content shadow-lg"
+        class="absolute right-0 top-full z-50 mt-1 max-h-80 w-60 overflow-y-auto rounded border border-base-muted bg-base-foreground p-2 text-base-content shadow-lg"
       >
         <p
           v-if="loading"
           class="px-1 py-0.5 text-base-soft"
         >
-          Loading distributions…
+          Loading checklists…
         </p>
 
-        <template v-if="groupings.length">
-          <label
-            v-for="g in groupings"
-            :key="g.id"
-            class="flex cursor-pointer items-center gap-2 rounded px-1 py-0.5 hover:bg-base-muted/40"
-          >
-            <input
-              type="checkbox"
-              :checked="modelValue.groupings.includes(g.id)"
-              @change="toggleGrouping(g.id)"
-            />
-            <span>{{ g.label }}</span>
-          </label>
-          <div class="my-1 border-t border-base-muted" />
-        </template>
+        <p v-if="updated" class="px-1 pb-1 text-base-soft">
+          Country checklists of {{ updated }}
+        </p>
 
         <input
           ref="filterInputEl"
-          v-model="territoryFilter"
+          v-model="areaFilter"
           type="text"
-          placeholder="Filter countries…"
-          aria-label="Filter countries"
+          placeholder="Filter areas…"
+          aria-label="Filter areas"
           role="combobox"
           aria-expanded="true"
           aria-controls="geo-picker-list"
@@ -66,7 +54,7 @@
           @keydown="onFilterKeydown"
         />
         <p
-          v-if="!filteredTerritories.length"
+          v-if="checklists.length && !filteredChecklists.length"
           class="px-1 py-0.5 text-base-soft"
         >
           No match.
@@ -76,14 +64,14 @@
           id="geo-picker-list"
           ref="listEl"
           role="listbox"
-          aria-label="Countries"
+          aria-label="Areas"
         >
           <label
-            v-for="(t, idx) in filteredTerritories"
+            v-for="(t, idx) in filteredChecklists"
             :id="rowId(idx)"
             :key="t.key"
             role="option"
-            :aria-selected="modelValue.territories.includes(t.key)"
+            :aria-selected="modelValue.includes(t.key)"
             :data-active="idx === activeIndex"
             :class="[
               'flex cursor-pointer items-center gap-2 rounded px-1 py-0.5 hover:bg-base-muted/40',
@@ -92,8 +80,8 @@
           >
             <input
               type="checkbox"
-              :checked="modelValue.territories.includes(t.key)"
-              @change="toggleTerritory(t.key)"
+              :checked="modelValue.includes(t.key)"
+              @change="toggleArea(t.key)"
             />
             <span class="flex-1">{{ t.label }}</span>
           </label>
@@ -118,22 +106,18 @@
 
 <script setup>
 import { ref, computed, watch, nextTick } from 'vue'
-import { territoryLabel } from '../lib/geoNormalize.js'
 
 const props = defineProps({
-  // { groupings: string[], territories: string[] }
-  modelValue: {
-    type: Object,
-    default: () => ({ groupings: [], territories: [] })
-  },
-  // [{ id, label, members }]
-  groupings: { type: Array, default: () => [] },
+  // keys of the selected checklists
+  modelValue: { type: Array, default: () => [] },
   // [{ key, label }]
-  territories: { type: Array, default: () => [] },
+  checklists: { type: Array, default: () => [] },
+  // date of the checklist build
+  updated: { type: String, default: '' },
   loading: { type: Boolean, default: false }
 })
-// `open` fires the first time the menu is opened, so the parent can lazily start
-// fetching the distribution data.
+// `open` fires the first time the menu is opened, so the parent can lazily fetch
+// the list of checklists.
 const emit = defineEmits(['update:modelValue', 'open'])
 
 const open = ref(false)
@@ -142,17 +126,17 @@ function toggle() {
   if (open.value) emit('open')
 }
 
-// I7: case-insensitive substring filter over the (long, ~190 entry) country list.
-const territoryFilter = ref('')
-const filteredTerritories = computed(() => {
-  const q = territoryFilter.value.trim().toLowerCase()
-  if (!q) return props.territories
-  return props.territories.filter((t) =>
+// I7: case-insensitive substring filter over the (long, ~230 entry) list of areas.
+const areaFilter = ref('')
+const filteredChecklists = computed(() => {
+  const q = areaFilter.value.trim().toLowerCase()
+  if (!q) return props.checklists
+  return props.checklists.filter((t) =>
     String(t.label || '').toLowerCase().includes(q)
   )
 })
 
-// Keyboard navigation of the filtered country list (arrow keys + Enter),
+// Keyboard navigation of the filtered list (arrow keys + Enter),
 // modelled on CollectionDatabase's custom-dropdown pattern. activeIndex -1 means
 // nothing is highlighted yet.
 const filterInputEl = ref(null)
@@ -169,7 +153,7 @@ watch(open, (isOpen) => {
   else activeIndex.value = -1
 })
 // Any change to the filter text invalidates the highlighted row.
-watch(territoryFilter, () => {
+watch(areaFilter, () => {
   activeIndex.value = -1
 })
 // Keep the highlighted row visible inside the scrolling menu.
@@ -183,7 +167,7 @@ watch(activeIndex, (i) => {
 })
 
 function moveActive(delta) {
-  const n = filteredTerritories.value.length
+  const n = filteredChecklists.value.length
   if (!n) {
     activeIndex.value = -1
     return
@@ -202,55 +186,38 @@ function onFilterKeydown(e) {
     moveActive(-1)
   } else if (e.key === 'Enter') {
     e.preventDefault()
-    const list = filteredTerritories.value
+    const list = filteredChecklists.value
     const t =
       activeIndex.value >= 0
         ? list[activeIndex.value]
         : list.length === 1
           ? list[0]
           : null
-    if (t) toggleTerritory(t.key)
+    if (t) toggleArea(t.key)
   } else if (e.key === 'Escape') {
     e.preventDefault()
     open.value = false
   }
 }
 
-const hasSelection = computed(
-  () =>
-    props.modelValue.groupings.length > 0 ||
-    props.modelValue.territories.length > 0
-)
+const hasSelection = computed(() => props.modelValue.length > 0)
 
 const summaryLabel = computed(() => {
-  const gLabels = props.modelValue.groupings
-    .map((id) => props.groupings.find((g) => g.id === id)?.label)
-    .filter(Boolean)
-  const tLabels = props.modelValue.territories
-    .map((k) => props.territories.find((t) => t.key === k)?.label || territoryLabel(k))
-  const all = [...gLabels, ...tLabels]
+  const all = props.modelValue.map(
+    (key) => props.checklists.find((c) => c.key === key)?.label || key
+  )
   if (!all.length) return 'Areas'
   if (all.length <= 2) return all.join(', ')
   return `${all[0]} + ${all.length - 1}`
 })
 
-function emitNext(next) {
-  emit('update:modelValue', next)
-}
-
-function toggleGrouping(id) {
-  const set = new Set(props.modelValue.groupings)
-  set.has(id) ? set.delete(id) : set.add(id)
-  emitNext({ ...props.modelValue, groupings: [...set] })
-}
-
-function toggleTerritory(key) {
-  const set = new Set(props.modelValue.territories)
+function toggleArea(key) {
+  const set = new Set(props.modelValue)
   set.has(key) ? set.delete(key) : set.add(key)
-  emitNext({ ...props.modelValue, territories: [...set] })
+  emit('update:modelValue', [...set])
 }
 
 function clear() {
-  emitNext({ groupings: [], territories: [] })
+  emit('update:modelValue', [])
 }
 </script>

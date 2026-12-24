@@ -34,7 +34,7 @@
             :key="choice.id"
             class="mb-3 last:mb-0 transition-opacity"
             :class="isDimmed(choice) ? 'opacity-40' : ''"
-            :title="isDimmed(choice) ? `leads only outside ${geoLabel}` : undefined"
+            :title="isDimmed(choice) ? `no taxon here is in the checklist of ${geoLabel}` : undefined"
           >
             <div class="flex gap-2">
               <span class="text-base-soft shrink-0 w-4 text-right">{{ idx === 0 ? '' : '—' }}</span>
@@ -148,8 +148,7 @@ function leadStatus(nodeId) {
   return leadGeoStatus(
     geo.reachableTerminalsByNode.value.get(Number(nodeId)),
     geo.territoriesByOtu.value,
-    geo.effective.value,
-    geo.hasDataByOtu?.value ?? null
+    geo.effective.value
   )
 }
 // Dim any lead whose reachable subtree is entirely out of area, taxon leads

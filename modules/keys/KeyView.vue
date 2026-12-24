@@ -12,11 +12,12 @@
           :completeness-loading="completenessLoading"
           :references="references"
           :primary-citation="primaryCitation"
-          :geo-groupings="geoCategories"
-          :geo-territories="geoTerritories"
-          :geo-loading="geoLoading"
+          :geo-checklists="geo.checklists.value"
+          :geo-updated="geo.updated.value"
+          :geo-error="geo.error.value"
+          :geo-loading="geo.loading.value"
           v-model:geo-selection="geoSelection"
-          @geo-open="geo.ensureLoaded()"
+          @geo-open="geo.open()"
         />
         <FormatToggle v-model="format" class="mt-1 shrink-0 key-print-hide" />
       </div>
@@ -74,9 +75,7 @@ import { buildCompletenessReport, finestRank } from './lib/completeness.js'
 import { getByIds } from './lib/getByIds.js'
 import { effectiveTaxonNameId } from './lib/validTaxonName.js'
 import { citationFullText, primarySource, looksLikeSimpleKey } from './lib/simpleKey.js'
-import { territoryLabel } from './lib/geoNormalize.js'
-import { effectiveKeys, readGeoPrefs, writeGeoPrefs } from './lib/geoPrefs.js'
-import { GEOGRAPHY_PRESETS as geoCategories } from './lib/geoData.js'
+import { readGeoPrefs, writeGeoPrefs, selectionKeys } from './lib/geoPrefs.js'
 import { stripHtml, shortCitation } from '../../panels/_shared/citationText.js'
 
 const route = useRoute()
@@ -129,42 +128,28 @@ provide('keyImages', keyImages)
 const keyTaxonNames = useKeyTaxonNames(terminalOtuList)
 provide('keyTaxonNames', keyTaxonNames)
 
-// Geography filter (design spec 2026-09-07, lazy per country). The picker
-// shows the full static country list (geoTerritories, now [{ key, label }]);
-// nothing is fetched until a selection is restored or the picker is opened.
-const geo = useKeyGeography(terminalOtuList)
-const geoTerritories = geo.allTerritories
-const geoSelection = ref({ groupings: [], territories: [] })
+// Area filter: the selected country checklists (keys such as 'sri-lanka').
+const geoSelection = ref([])
+const geoEffective = computed(() => new Set(geoSelection.value))
+const geo = useKeyGeography(terminalOtuList, geoEffective)
+// The stored choice waits for the list of checklists, which may only load at a later
+// try (opening the picker). Until then it is neither applied nor overwritten.
+let storedAreas = []
 onMounted(() => {
-  geoSelection.value = readGeoPrefs()
-  // M14: drop persisted territory entries that are not an ISO alpha-2 code
-  // (stale slugs from the pre-lazy model, e.g. `west-siberia`, `russia-european`,
-  // which are no longer selectable). Groupings are left untouched.
-  geoSelection.value.territories = (geoSelection.value.territories || []).filter(
-    (k) => /^[A-Z]{2}$/.test(k)
-  )
-  // A restored non-empty selection needs the distribution data straight away;
-  // a fresh visit fetches nothing until the picker is opened.
-  if (geoEffective.value.size) {
-    geo.ensureLoaded()
-    geo.syncSelection(geoEffective.value)
-  }
+  storedAreas = readGeoPrefs()
+  if (storedAreas.length) geo.loadIndex()
 })
-watch(geoSelection, (v) => writeGeoPrefs(v), { deep: true })
-const geoEffective = computed(() => effectiveKeys(geoSelection.value, geoCategories))
-const geoSelectionLabel = computed(() => {
-  const s = geoSelection.value
-  if (s.groupings.length === 1 && !s.territories.length) {
-    return geoCategories.find((g) => g.id === s.groupings[0])?.label || 'the selected area'
-  }
-  const labels = [
-    ...s.groupings.map((id) => geoCategories.find((g) => g.id === id)?.label).filter(Boolean),
-    ...s.territories.map(
-      (k) => geoTerritories.value.find((t) => t.key === k)?.label || territoryLabel(k)
-    )
-  ]
-  return labels.length ? labels.join(', ') : 'the selected area'
-})
+watch(geo.checklists, (list) => {
+  if (!storedAreas.length || !list.length) return
+  geoSelection.value = selectionKeys(storedAreas, list)
+  storedAreas = []
+}, { flush: 'sync' })
+watch(geoSelection, (v) => writeGeoPrefs(v))
+const geoSelectionLabel = computed(() =>
+  geoSelection.value
+    .map((key) => geo.checklists.value.find((c) => c.key === key)?.label || key)
+    .join(', ') || 'the selected area'
+)
 // Terminal OTU ids reachable from each lead node, for the path roll-up dimming.
 // Only built while a filter is active (it is O(nodes x subtree) per key load).
 const reachableTerminalsByNode = computed(() => {
@@ -181,20 +166,9 @@ const reachableTerminalsByNode = computed(() => {
 })
 provide('keyGeo', {
   territoriesByOtu: geo.territoriesByOtu,
-  hasDataByOtu: geo.hasDataByOtu,
   effective: geoEffective,
   selectionLabel: geoSelectionLabel,
   reachableTerminalsByNode
-})
-
-// Fire the terminal presence-probe batch whenever the effective country
-// selection changes (the picker opening only resolves ranks via @geo-open).
-watch(geoEffective, (eff) => { if (eff.size) geo.syncSelection(eff) }, { deep: true })
-// C1: a fresh key tree populating changes the terminal set but not geoEffective,
-// so the watch above will not fire. Re-run the presence batch for the active
-// selection when the terminals change.
-watch(terminalOtuList, () => {
-  if (geoEffective.value.size) geo.syncSelection(geoEffective.value)
 })
 
 const citations = ref({})
@@ -204,13 +178,9 @@ const completenessInput = ref(null)
 // True while the (slow) completeness pipeline runs, so the header chip can say
 // "loading" rather than nothing.
 const completenessLoading = ref(false)
-// True from a filter becoming active until the per-country probe batch for the
-// completeness pill's expected taxa has resolved.
-const geoCompletenessLoading = ref(false)
-const geoLoading = computed(() => geo.loading.value || geoCompletenessLoading.value)
 
-// The report without the geographic pass — the source of the target-rank taxa
-// the geographic pass needs distributions for.
+// The report without the geographic pass: the source of the target-rank taxa that
+// are looked up in the selected checklists.
 const baseReport = computed(() =>
   completenessInput.value
     ? buildCompletenessReport(completenessInput.value)
@@ -227,63 +197,14 @@ const targetTaxa = computed(() => {
   }))
 })
 
-// { tnId -> Set<countryKey> } and the has-data Set, for the geographic
-// completeness pass. Rebuilt whenever the selection or the base report changes.
-const geoExpected = ref({ territoriesByTaxonId: new Map(), hasDataByTaxonId: new Set() })
-let geoExpectedGen = -1
-
-watch(
-  // geo.loading is a dep so the pill re-probes once the composable settles after
-  // a terminal re-resolve bumped its gen mid-await (F5): probeTaxa then returned
-  // a partial result flagged { stale: true }, which the guard below discards.
-  () => [
-    geoEffective.value,
-    targetTaxa.value,
-    completenessLoading.value,
-    geo.loading.value
-  ],
-  async () => {
-    const eff = geoEffective.value
-    if (!eff.size || !targetTaxa.value.length) {
-      geoCompletenessLoading.value = false
-      geoExpected.value = { territoriesByTaxonId: new Map(), hasDataByTaxonId: new Set() }
-      return
-    }
-    // The report is published before its OTU ids are known; the probes need them.
-    if (completenessLoading.value) {
-      geoCompletenessLoading.value = true
-      return
-    }
-    // geoExpectedGen: a newer watch run supersedes this one. loadGen (captured
-    // separately): a key navigation happened during the await. res.stale: the
-    // composable's own gen bumped mid-probe (terminal re-resolve), so the
-    // result is partial. Any of the three -> discard without committing.
-    const myGen = ++geoExpectedGen
-    const myLoadGen = loadGen
-    geoCompletenessLoading.value = true
-    const taxa = targetTaxa.value.map((t) => ({
-      tnId: t.id,
-      otuId: t.otuId,
-      rank: t.rank,
-      name: t.name
-    }))
-    const res = await geo.probeTaxa(taxa, eff)
-    if (myGen !== geoExpectedGen || myLoadGen !== loadGen || res.stale) return
-    geoExpected.value = res
-    geoCompletenessLoading.value = false
-  },
-  { immediate: true, deep: true }
-)
-
 const completeness = computed(() => {
   const input = completenessInput.value
   if (!input) return null
   const eff = geoEffective.value
-  const geoScope = eff.size
+  const geoScope = eff.size && (geo.ready.value || geo.loading.value)
     ? {
         effectiveKeys: eff,
-        territoriesByTaxonId: geoExpected.value.territoriesByTaxonId,
-        hasDataByTaxonId: geoExpected.value.hasDataByTaxonId,
+        territoriesByTaxonId: geo.match(targetTaxa.value),
         label: geoSelectionLabel.value
       }
     : null
@@ -375,12 +296,8 @@ async function load(id) {
   scopeTaxonName.value = null
   keyImages.reset()
   keyTaxonNames.reset()
-  geo.reset()
   completenessInput.value = null
   completenessLoading.value = true
-  geoExpected.value = { territoriesByTaxonId: new Map(), hasDataByTaxonId: new Set() }
-  geoCompletenessLoading.value = false
-  geoExpectedGen = -1
   try {
     const keyReq = makeAPIRequest.get(`/leads/key/${id}`)
     // is_virtual=all: /leads leaves simple keys out by default
@@ -643,7 +560,7 @@ async function loadCompleteness(scopeOtuId, nodeMap, myGen) {
       tnIdToOtuId: {},
       outOfScopeTerminals
     }
-    // Show the result now: the OTU ids below only add links (and serve the geography pass).
+    // Show the result now: the OTU ids below mainly add links.
     completenessInput.value = input
 
     // an OTU id per descendant taxon-name, for the report's new-tab links

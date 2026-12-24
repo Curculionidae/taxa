@@ -137,26 +137,17 @@ export function buildCompletenessReport({
     return false
   }
 
-  // Per-taxon geography membership, when a selection is active: 'in' (recorded
-  // from a selected territory), 'out' (recorded, none selected), 'unknown' (no
-  // distribution data). undefined when no filter is active.
+  // Per-taxon geography membership, when a selection is active: 'in' (in a
+  // selected checklist), 'out' (in none), 'unknown' (can't be told). undefined when no filter is active.
   const geoEff = geoScope && geoScope.effectiveKeys
   const geoActive = !!(geoEff && geoEff.size)
   const geoByTid =
     geoActive && geoScope.territoriesByTaxonId instanceof Map
       ? geoScope.territoriesByTaxonId
       : null
-  const geoHasData =
-    geoActive && geoScope.hasDataByTaxonId instanceof Set
-      ? geoScope.hasDataByTaxonId
-      : null
   const geoStatusOf = (id) =>
     geoActive
-      ? territoryStatus(
-          geoByTid ? geoByTid.get(id) : null,
-          geoEff,
-          geoHasData ? geoHasData.has(id) : false
-        )
+      ? territoryStatus(geoByTid ? geoByTid.get(id) : null, geoEff)
       : undefined
 
   const mkMember = (d) => ({
@@ -218,9 +209,11 @@ function buildGeographic({ geoActive, geoScope, geoStatusOf, targetTaxa, descs, 
     const st = geoStatusOf(d.id)
     if (st === 'unknown') unknown.push(d)
     else if (st === 'in') inArea.push(d)
-    // 'out': recorded, but outside the selection -> not part of this denominator
+    // 'out': in none of the selected checklists -> not part of this denominator
   }
   const missing = inArea.filter((d) => !isIncluded(d)).map(authored).sort(alpha)
+  // not in the key, and it can't be told whether they are in the area
+  const unclearCount = unknown.filter((d) => !isIncluded(d)).length
   const outOfAreaTerminals = descs
     .filter((d) => termSet.has(d.id))
     .filter((d) => geoStatusOf(d.id) === 'out')
@@ -233,11 +226,15 @@ function buildGeographic({ geoActive, geoScope, geoStatusOf, targetTaxa, descs, 
       expectedCount: inArea.length,
       keyedCount: inArea.filter(isIncluded).length,
       missing,
+      unclearCount,
       unknownExpected: unknown.map(authored).sort(alpha),
       outOfAreaTerminals,
+      // the checklists say nothing about any of them (a key to sections, or to
+      // subspecies of which only the species are listed): no count
+      isUnavailable: targetTaxa.length > 0 && unknown.length === targetTaxa.length,
       // 0 of 0 (still loading distributions, or nothing recorded in the area) is
       // not "complete".
-      isComplete: inArea.length > 0 && missing.length === 0
+      isComplete: inArea.length > 0 && missing.length === 0 && unclearCount === 0
     }
   }
 }

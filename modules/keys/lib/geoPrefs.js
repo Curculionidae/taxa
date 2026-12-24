@@ -1,61 +1,43 @@
-// The key geography-filter selection: which groupings and which individual
-// territories the reader picked. Persisted per browser in localStorage under one
-// global key, so a chosen area carries across keys (mirrors lib/format.js). See
-// the design spec, section 7.
+// The areas picked in the key's area filter: checklist keys ('sri-lanka'). Persisted
+// per browser in localStorage under one global key, so a chosen area carries across
+// keys (mirrors lib/format.js).
 
 const STORAGE_KEY = 'taxonpages:key-geography'
 
-const EMPTY = () => ({ groupings: [], territories: [] })
+const strings = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string') : [])
 
-// A stored string -> { groupings: string[], territories: string[] }. Any shape
-// problem yields the empty selection rather than throwing.
+// A stored string -> string[]. Before the filter used the checklists, it stored ISO
+// codes as `territories` (and region presets, which are gone); selectionKeys maps them.
 export function parseStored(raw) {
-  if (!raw) return EMPTY()
   try {
     const o = JSON.parse(raw)
-    const arr = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string') : [])
-    return { groupings: arr(o?.groupings), territories: arr(o?.territories) }
+    return strings(o?.areas ?? o?.territories)
   } catch {
-    return EMPTY()
+    return []
   }
 }
 
-// The effective territory key set: every selected grouping's full member list,
-// unioned with the explicitly selected territories. Groupings expand in full
-// (not intersected with the current key) so the completeness denominator is not
-// narrowed.
-export function effectiveKeys(selection, groupings = []) {
-  const out = new Set()
-  const sel = selection || EMPTY()
-  const byId = new Map((groupings || []).map((g) => [g.id, g]))
-  for (const id of sel.groupings || []) {
-    const g = byId.get(id)
-    if (g) for (const m of g.members || []) out.add(m)
+// Stored entries -> keys of existing checklists: the key itself, or an old ISO code.
+export function selectionKeys(stored, checklists) {
+  const byId = new Map()
+  for (const c of checklists) {
+    byId.set(c.key, c.key)
+    if (c.iso2) byId.set(c.iso2, c.key)
   }
-  for (const t of sel.territories || []) out.add(t)
-  return out
+  return [...new Set(stored.map((s) => byId.get(s)).filter(Boolean))]
 }
 
 export function readGeoPrefs() {
   try {
-    if (typeof localStorage !== 'undefined') {
-      return parseStored(localStorage.getItem(STORAGE_KEY))
-    }
+    return parseStored(localStorage.getItem(STORAGE_KEY))
   } catch {
-    /* private mode / SSR */
+    return [] // private mode / SSR
   }
-  return EMPTY()
 }
 
-export function writeGeoPrefs(selection) {
-  const clean = {
-    groupings: [...new Set((selection?.groupings || []).filter(Boolean))],
-    territories: [...new Set((selection?.territories || []).filter(Boolean))]
-  }
+export function writeGeoPrefs(areas) {
   try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(clean))
-    }
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ areas }))
   } catch {
     /* ignore */
   }

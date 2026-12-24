@@ -14,13 +14,12 @@
  * Depended on by:
  *   - ./fetchAllPages.js
  *   - ../PanelSpecimenOccurrences/components/SpeciesBars.vue
- *   - ../../modules/keys/composables/useKeyGeography.js
  *   - ./typeMaterialSpecimen.js
  *   - ../PanelMapV2/store/useDistributionStore.js
  *   - ../PanelSpecimenOccurrences/components/SingleSpeciesOccurrences.vue
  *   - ../../modules/checklists/components/UnplacedList.vue
  *
- * If you change this file, sanity-check all seven call sites.
+ * If you change this file, sanity-check all six call sites.
  */
 
 /**

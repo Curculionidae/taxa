@@ -1,7 +1,7 @@
 <template>
   <span
     :class="outOfArea ? 'opacity-50' : ''"
-    :title="outOfArea ? `not in ${geoLabel}` : undefined"
+    :title="outOfArea ? `not in the checklist of ${geoLabel}` : undefined"
   >
     <RouterLink
       :to="{ name: 'otus-id', params: { id } }"
@@ -22,6 +22,7 @@
 
 <script setup>
 import { inject, computed } from 'vue'
+import { territoryStatus } from '../lib/geoMatch.js'
 import { escHtml } from '../../../panels/_shared/scientificName.js'
 
 const props = defineProps({
@@ -38,30 +39,16 @@ const props = defineProps({
 const synonymy = inject('keySynonymy', { value: {} })
 const validName = computed(() => synonymy.value?.[props.id]?.validName || '')
 
-// Geography filter (design spec 2026-09-07): dim a terminal only when it has a
-// distribution record somewhere but none of it falls in the selected countries.
-// A terminal with no distribution data at all is unknown, not out of area, so it
-// is left alone; so is one present in a selected country. Under the lazy model
-// `territoriesByOtu` holds only the currently selected countries the terminal
-// probed present in, so the has-data signal (`hasDataByOtu`) is what tells
-// "out of area" apart from "unknown". `props.id` is the target OTU id.
+// Area filter: dim a taxon that is in none of the selected checklists. One whose status
+// is unknown (still loading, a rank the checklists don't carry) is left alone.
 const geo = inject('keyGeo', null)
 // A dimmed GuidedChoice card sets this so its inner taxa don't double-dim.
 const geoDimSuppressed = inject('geoDimSuppressed', null)
 const geoLabel = computed(() => geo?.selectionLabel?.value || 'the selected area')
 const outOfArea = computed(() => {
   if (props.suppressGeoDim || geoDimSuppressed?.value) return false
-  const eff = geo?.effective?.value
-  if (!eff || eff.size === 0) return false
-  const id = Number(props.id)
-  const hasData = geo.hasDataByOtu?.value?.get(id) ?? false
-  if (!hasData) return false // no distribution data anywhere: unknown, never dim
-  const set = geo.territoriesByOtu.value.get(id)
-  if (set && set.size) {
-    for (const k of set) if (eff.has(k)) return false // present in a selected country
-    return true
-  }
-  return true // has data somewhere, none of it in the selected countries
+  if (!geo) return false
+  return territoryStatus(geo.territoriesByOtu.value.get(Number(props.id)), geo.effective.value) === 'out'
 })
 
 // Provided by KeyView: otuId -> { html: "<i>Name</i>", authorYear: "Author, Year" }.

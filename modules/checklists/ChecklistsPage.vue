@@ -647,15 +647,15 @@ function cssVar(name) {
 
 // Colour steps scaled to the highest count on the map under the current
 // filter (all taxa, or e.g. Lixini with at most 58 per country). Bin edges at
-// about 1/16, 1/4 and 9/16 of the maximum, rounded to 1, 2, 3 or 5 times a
-// power of ten: species counts are very skewed, so the steps widen as they
-// rise and the few rich countries do not leave the rest in the palest green.
-// 0 keeps its own colour; the top step is always the darkest.
+// about 1/16, 1/4 and 9/16 of the maximum, rounded to a unit that fits their
+// size (1, 5, 10, 50, 100 ...): species counts are very skewed, so the steps
+// widen as they rise and the few rich countries do not leave the rest in the
+// palest green. 0 keeps its own colour; the top step is always the darkest.
 function niceNumber(value) {
-  if (value < 1) return 1
+  if (value < 10) return Math.max(1, Math.round(value))
   const power = 10 ** Math.floor(Math.log10(value))
-  const mantissa = value / power
-  return (mantissa < 1.5 ? 1 : mantissa < 2.5 ? 2 : mantissa < 4 ? 3 : mantissa < 7.5 ? 5 : 10) * power
+  const unit = value < 5 * power ? power / 2 : power
+  return Math.round(value / unit) * unit
 }
 
 const legend = computed(() => {
